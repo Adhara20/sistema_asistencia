@@ -1,0 +1,534 @@
+-- OBTENER ASISTENCIA DEL DÍA
+DELIMITER $$
+CREATE PROCEDURE obtener_asistencia_dia(
+    IN a_id_usuario INT,
+    OUT a_id_asistencia INT,
+    OUT a_entrada_real TIME
+)
+BEGIN
+    SET a_id_asistencia = NULL;
+    SET a_entrada_real = NULL;
+
+    SELECT id_asistencia, entrada
+    INTO a_id_asistencia, a_entrada_real
+    FROM asistencia
+    WHERE fk_usuario = a_id_usuario
+      AND fecha = CURDATE()
+      AND salida IS NULL
+    LIMIT 1
+    FOR UPDATE;
+END $$
+DELIMITER ;
+
+-- CONTAR LAS HORAS
+
+DROP PROCEDURE IF EXISTS contar_horas;
+DELIMITER $$
+CREATE PROCEDURE contar_horas(
+    IN a_entrada_real TIME,
+    IN a_hora_actual TIME,
+    IN a_hora_salida_programada TIME,
+    OUT a_total_horas TIME,
+    OUT a_estatus_salida VARCHAR(30)
+)
+BEGIN
+    -- Calcular el tiempo transcurrido entre entrada y salida.
+    SET a_total_horas = TIMEDIFF(
+        a_hora_actual,
+        a_entrada_real
+    );
+    -- Salida una hora o más antes del horario programado.
+    IF a_hora_actual <= SUBTIME(
+        a_hora_salida_programada,
+        '01:00:00'
+    ) THEN
+        SET a_estatus_salida = 'Horas Incompletas';
+    -- Salida una hora o más después del horario programado.
+    ELSEIF a_hora_actual >= ADDTIME(
+        a_hora_salida_programada,
+        '01:00:00'
+    ) THEN
+        SET a_estatus_salida = 'Tiempo Extra';
+    ELSE
+        SET a_estatus_salida = 'Horas Completas';
+    END IF;
+END $$
+DELIMITER ;
+
+-- REGISTRAR SALIDA
+
+DROP PROCEDURE IF EXISTS registrar_salida;
+DELIMITER $$
+
+CREATE PROCEDURE registrar_salida(
+    IN a_id_asistencia INT,
+    IN a_hora_actual TIME,
+    IN a_estatus_salida VARCHAR(30)
+)
+BEGIN
+    UPDATE asistencia
+    SET salida = a_hora_actual,
+        estatus_salida = a_estatus_salida
+    WHERE id_asistencia = a_id_asistencia
+      AND salida IS NULL;
+
+    IF ROW_COUNT() <> 1 THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT =
+            'No se pudo registrar la salida de la asistencia';
+    END IF;
+END $$
+
+DELIMITER ;
+
+-- REGISTRAR ENTRADA
+DELIMITER $$
+CREATE PROCEDURE registrar_entrada(
+    IN a_id_semestre INT,
+    IN a_id_usuario INT,
+    IN a_entrada_real TIME,
+    IN a_estatus_entrada VARCHAR(20)
+)
+BEGIN
+    INSERT INTO asistencia (
+        fecha,
+        fk_semestre,
+        fk_usuario,
+        entrada,
+        salida,
+        estatus_entrada,
+        estatus_salida
+    )
+    VALUES (
+        CURDATE(),
+        a_id_semestre,
+        a_id_usuario,
+        a_entrada_real,
+        NULL,
+        a_estatus_entrada,
+        NULL
+    );
+END $$
+DELIMITER ;
+
+-- CONTAR RETARDOS
+DELIMITER $$
+CREATE PROCEDURE contar_retardos(
+    IN a_id_usuario INT,
+    IN a_id_semestre INT,
+    OUT a_retardos INT
+)
+BEGIN
+    SELECT COUNT(*)
+    INTO a_retardos
+    FROM asistencia
+    WHERE fk_usuario = a_id_usuario
+      AND fk_semestre = a_id_semestre
+      AND estatus_entrada = 'Retraso';
+END $$
+DELIMITER ;
+
+-- REGISTRAR ASISTENCIA
+DROP PROCEDURE IF EXISTS registrar_asistencia;
+DELIMITER $$
+
+CREATE PROCEDURE registrar_asistencia(
+    IN p_codigo VARCHAR(10)
+)
+BEGIN
+    -- Variables del empleado y del semestre.
+    DECLARE v_id_usuario INT DEFAULT NULL;
+    DECLARE v_id_semestre INT DEFAULT NULL;
+
+    -- Variables del horario.
+    DECLARE v_hora_entrada TIME DEFAULT NULL;
+    DECLARE v_hora_salida_programada TIME DEFAULT NULL;
+    DECLARE v_hora_actual TIME DEFAULT NULL;
+
+    -- Variables de asistencia.
+    DECLARE v_id_asistencia INT DEFAULT NULL;
+    DECLARE v_entrada_real TIME DEFAULT NULL;
+    DECLARE v_estatus_entrada VARCHAR(20) DEFAULT NULL;
+    DECLARE v_estatus_salida VARCHAR(30) DEFAULT NULL;
+    DECLARE v_total_horas TIME DEFAULT NULL;
+
+    -- Variables de validación y retardos.
+    DECLARE v_registros INT DEFAULT 0;
+    DECLARE v_retardos INT DEFAULT 0;
+
+    -- Revertir la transacción y propagar errores a PHP.
+    DECLARE EXIT HANDLER FOR SQLEXCEPTION
+    BEGIN
+        ROLLBACK;
+        RESIGNAL;
+    END;
+
+    START TRANSACTION;
+
+    -- 1. Obtener y bloquear al usuario.
+    -- Esto serializa los registros simultáneos del mismo usuario.
+    SELECT id_usuario
+    INTO v_id_usuario
+    FROM usuarios
+    WHERE codigo_usuario = p_codigo
+      AND estatus = 'Activo'
+      AND rol <> 'Registradora'
+    FOR UPDATE;
+
+    IF v_id_usuario IS NULL THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT =
+            'El usuario no existe, está inactivo o no puede registrar asistencia';
+    END IF;
+
+    -- Obtener la hora actual después de adquirir el bloqueo.
+    SET v_hora_actual = CURTIME();
+
+    -- 2. Obtener el semestre vigente.
+    -- El procedimiento valida que exista exactamente uno.
+    CALL obtener_semestre_vigente(v_id_semestre);
+
+    -- 3. Verificar que exista exactamente un horario actual.
+    SELECT COUNT(*)
+    INTO v_registros
+    FROM horario
+    WHERE fk_semestre = v_id_semestre
+      AND estatus = 'Actual';
+
+    IF v_registros = 0 THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT =
+            'No existe un horario actual para el semestre';
+    ELSEIF v_registros > 1 THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT =
+            'Existe más de un horario actual para el semestre';
+    END IF;
+
+    CALL obtener_hora_entrada_salida(
+        v_id_semestre,
+        v_hora_entrada,
+        v_hora_salida_programada
+    );
+
+    -- 4. Buscar asistencias abiertas de hoy.
+    SELECT COUNT(*)
+    INTO v_registros
+    FROM asistencia
+    WHERE fk_usuario = v_id_usuario
+      AND fecha = CURDATE()
+      AND salida IS NULL;
+
+    IF v_registros > 1 THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT =
+            'Existen varias asistencias abiertas hoy. Contacte a RH';
+    END IF;
+
+    -- 5A. Si hay una entrada abierta, registrar la salida.
+    IF v_registros = 1 THEN
+
+        CALL obtener_asistencia_dia(
+            v_id_usuario,
+            v_id_asistencia,
+            v_entrada_real
+        );
+
+        -- Validar que se haya obtenido el registro.
+        IF v_id_asistencia IS NULL OR v_entrada_real IS NULL THEN
+            SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT =
+                'No se pudo obtener la asistencia abierta';
+        END IF;
+
+        -- Calcular duración y estado de salida.
+        CALL contar_horas(
+            v_entrada_real,
+            v_hora_actual,
+            v_hora_salida_programada,
+            v_total_horas,
+            v_estatus_salida
+        );
+
+        -- Actualizar el registro existente.
+        CALL registrar_salida(
+            v_id_asistencia,
+            v_hora_actual,
+            v_estatus_salida
+        );
+
+        COMMIT;
+
+        SELECT
+            'salida' AS accion,
+            'Salida registrada correctamente' AS mensaje,
+            v_estatus_salida AS estatus,
+            v_total_horas AS total_horas,
+            NULL AS retardos_semestre;
+
+    ELSE
+
+        -- 5B. Si no hay entrada abierta, verificar
+        -- que no exista ya una asistencia completa hoy.
+        SELECT COUNT(*)
+        INTO v_registros
+        FROM asistencia
+        WHERE fk_usuario = v_id_usuario
+          AND fecha = CURDATE();
+
+        IF v_registros > 0 THEN
+            SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT =
+                'Hoy ya registró su entrada y salida';
+        END IF;
+
+        -- Determinar si la entrada es puntual o tardía.
+        IF v_hora_actual <= v_hora_entrada THEN
+            SET v_estatus_entrada = 'A tiempo';
+        ELSE
+            SET v_estatus_entrada = 'Retraso';
+        END IF;
+
+        SET v_entrada_real = v_hora_actual;
+
+        -- Registrar la entrada.
+        CALL registrar_entrada(
+            v_id_semestre,
+            v_id_usuario,
+            v_entrada_real,
+            v_estatus_entrada
+        );
+
+        -- Contar los retardos del semestre, incluyendo
+        -- el registro recién insertado.
+        CALL contar_retardos(
+            v_id_usuario,
+            v_id_semestre,
+            v_retardos
+        );
+
+        -- Generar notificaciones al alcanzar cada umbral.
+        IF v_estatus_entrada = 'Retraso' THEN
+
+            IF v_retardos = 5 THEN
+                CALL registrar_advertencia(v_id_usuario);
+
+            ELSEIF v_retardos = 6 THEN
+                CALL registrar_aviso_despido(v_id_usuario);
+            END IF;
+
+        END IF;
+
+        COMMIT;
+
+        SELECT
+            'entrada' AS accion,
+            'Entrada registrada correctamente' AS mensaje,
+            v_estatus_entrada AS estatus,
+            NULL AS total_horas,
+            v_retardos AS retardos_semestre;
+
+    END IF;
+
+END $$
+DELIMITER ;
+
+
+-- FILTRAR ASISTENCIAS
+
+DROP PROCEDURE IF EXISTS filtrar_asistencia;
+DELIMITER $$
+
+CREATE PROCEDURE filtrar_asistencia(
+    IN p_id_consultante INT,
+    IN p_id_semestre INT,
+    IN p_fecha_desde DATE,
+    IN p_fecha_hasta DATE,
+    IN p_empleado VARCHAR(100),
+    IN p_id_departamento INT,
+    IN p_estatus_entrada VARCHAR(20),
+    IN p_estatus_salida VARCHAR(30)
+)
+BEGIN
+    DECLARE v_rol VARCHAR(20) DEFAULT NULL;
+    DECLARE v_cantidad INT DEFAULT 0;
+    DECLARE v_id_semestre INT DEFAULT NULL;
+
+    DECLARE EXIT HANDLER FOR SQLEXCEPTION
+    BEGIN
+        RESIGNAL;
+    END;
+
+    -- 1. Validar que el usuario consultante exista.
+    SELECT COUNT(*)
+    INTO v_cantidad
+    FROM usuarios
+    WHERE id_usuario = p_id_consultante
+      AND estatus = 'Activo';
+
+    IF v_cantidad = 0 THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT =
+            'El usuario consultante no existe o está inactivo';
+    END IF;
+
+    SELECT rol
+    INTO v_rol
+    FROM usuarios
+    WHERE id_usuario = p_id_consultante;
+
+    -- 2. Impedir que las registradoras consulten el historial.
+    IF v_rol = 'Registradora' THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT =
+            'Las registradoras no tienen permiso para consultar asistencias';
+    END IF;
+
+    -- 3. Validar el rango de fechas.
+    IF p_fecha_desde IS NOT NULL
+       AND p_fecha_hasta IS NOT NULL
+       AND p_fecha_desde > p_fecha_hasta THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT =
+            'La fecha inicial no puede ser posterior a la fecha final';
+    END IF;
+
+    -- 4. Validar el estatus de entrada.
+    IF p_estatus_entrada IS NOT NULL
+       AND p_estatus_entrada NOT IN ('A tiempo', 'Retraso') THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT =
+            'El estatus de entrada no es válido';
+    END IF;
+
+    -- 5. Validar el estatus de salida.
+    IF p_estatus_salida IS NOT NULL
+       AND p_estatus_salida NOT IN (
+           'Horas Completas',
+           'Horas Incompletas',
+           'Tiempo Extra'
+       ) THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT =
+            'El estatus de salida no es válido';
+    END IF;
+
+    -- 6. Determinar el semestre.
+    IF p_id_semestre IS NULL THEN
+
+        CALL obtener_semestre_vigente(v_id_semestre);
+
+    ELSE
+        SELECT COUNT(*)
+        INTO v_cantidad
+        FROM semestres
+        WHERE id_semestre = p_id_semestre;
+
+        IF v_cantidad = 0 THEN
+            SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT =
+                'El semestre seleccionado no existe';
+        END IF;
+
+        SET v_id_semestre = p_id_semestre;
+    END IF;
+
+    -- 7. Consultar las asistencias aplicando los filtros.
+    SELECT
+        a.id_asistencia,
+        a.fecha,
+        s.id_semestre,
+        s.semestre,
+        u.codigo_usuario AS numero_empleado,
+        CONCAT_WS(' ', u.nombres, u.apellidos) AS nombre_completo,
+        d.departamento,
+        a.entrada,
+        a.salida,
+        a.estatus_entrada,
+        a.estatus_salida
+    FROM asistencia AS a
+    INNER JOIN usuarios AS u
+        ON a.fk_usuario = u.id_usuario
+    INNER JOIN semestres AS s
+        ON a.fk_semestre = s.id_semestre
+    LEFT JOIN departamentos AS d
+        ON u.fk_departamento = d.id_departamento
+    WHERE
+        -- Los empleados solo pueden consultar sus registros.
+        (
+            v_rol = 'Administrador'
+            OR a.fk_usuario = p_id_consultante
+        )
+
+        -- Semestre seleccionado.
+        AND a.fk_semestre = v_id_semestre
+
+        -- Filtros por fechas.
+        AND (
+            p_fecha_desde IS NULL
+            OR a.fecha >= p_fecha_desde
+        )
+        AND (
+            p_fecha_hasta IS NULL
+            OR a.fecha <= p_fecha_hasta
+        )
+
+        -- Empleado: código, nombre o apellido.
+        -- Este filtro solo se aplica a administradores.
+        AND (
+            v_rol <> 'Administrador'
+            OR p_empleado IS NULL
+            OR p_empleado = ''
+            OR u.codigo_usuario LIKE CONCAT('%', p_empleado, '%')
+            OR CONCAT_WS(' ', u.nombres, u.apellidos)
+                LIKE CONCAT('%', p_empleado, '%')
+        )
+
+        -- Departamento: solo administradores.
+        AND (
+            v_rol <> 'Administrador'
+            OR p_id_departamento IS NULL
+            OR u.fk_departamento = p_id_departamento
+        )
+
+        -- Estatus de entrada.
+        AND (
+            p_estatus_entrada IS NULL
+            OR a.estatus_entrada = p_estatus_entrada
+        )
+
+        -- Estatus de salida.
+        AND (
+            p_estatus_salida IS NULL
+            OR a.estatus_salida = p_estatus_salida
+        )
+
+    ORDER BY a.fecha DESC, a.entrada DESC;
+
+END $$
+
+DELIMITER ;
+
+-- OBTENER HISTORIAL DE ASISTENCIAS
+
+DROP PROCEDURE IF EXISTS historial_asistencia;
+DELIMITER $$
+
+CREATE PROCEDURE historial_asistencia(
+    IN p_id_consultante INT,
+    IN p_id_semestre INT
+)
+BEGIN
+    CALL filtrar_asistencia(
+        p_id_consultante,
+        p_id_semestre,
+        NULL,  -- Fecha inicial
+        NULL,  -- Fecha final
+        NULL,  -- Empleado
+        NULL,  -- Departamento
+        NULL,  -- Estatus de entrada
+        NULL   -- Estatus de salida
+    );
+END $$
+
+DELIMITER ;
