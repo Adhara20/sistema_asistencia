@@ -70,4 +70,32 @@ class UsuariosController
             return "Error al registrar el usuario.";
         }
     }
+    public function editar(int $id, array $post): array
+    {
+        [$datos, $error] = $this->validar($post, false);
+        if ($error) {
+            return ['ok' => false, 'mensaje' => $error];
+        }
+
+        try {
+            $this->usuarioModel->beginTransaction();
+
+            $this->usuarioModel->actualizar($id, $datos);
+
+            // Contraseña solo si la escribieron
+            if ($datos['password'] !== '') {
+                $this->usuarioModel->actualizarPassword($id, $datos['password']);
+            }
+
+            $this->usuarioModel->commit();
+            return ['ok' => true, 'mensaje' => "Usuario actualizado correctamente."];
+        } catch (PDOException $e) {
+            $this->usuarioModel->rollBack();
+
+            if ($e->getCode() == 23000) {
+                return ['ok' => false, 'mensaje' => "El correo electrónico o código de usuario ya está registrado."];
+            }
+            return ['ok' => false, 'mensaje' => "Error al actualizar el usuario."];
+        }
+    }
 }
