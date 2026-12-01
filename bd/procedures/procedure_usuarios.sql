@@ -125,12 +125,12 @@ BEGIN
     AND NOT EXISTS (
         SELECT 1
         FROM usuarios
-        WHERE correo_electornico = p_correo_nuevo
+        WHERE correo_electronico = p_correo_nuevo
           AND id_usuario <> p_id_usuario
     ) THEN
 
         UPDATE usuarios
-        SET correo_electornico = p_correo_nuevo
+        SET correo_electronico = p_correo_nuevo
         WHERE id_usuario = p_id_usuario;
 
         SELECT ROW_COUNT() AS filas_actualizadas;
@@ -184,7 +184,7 @@ BEGIN
     INTO v_id_usuario
     FROM usuarios
     WHERE codigo_usuario = p_codigo
-      AND correo_electornico = p_correo
+      AND correo_electronico = p_correo
       AND estatus = 'Activo'
       AND rol IN ('Empleado', 'Administrador')
     LIMIT 1;
@@ -301,7 +301,7 @@ CREATE PROCEDURE obtener_por_id(
 )
 BEGIN
     SELECT u.codigo_usuario, u.nombres, u.apellidos, u.rol, d.departamento, u.fk_departamento, u.puesto, u.correo_electronico
-    FROM usuarios u INNER JOIN departamentos d ON u.fk_departamento = d.id_departamento
+    FROM usuarios u LEFT JOIN departamentos d ON u.fk_departamento = d.id_departamento
     WHERE u.id_usuario = u_id
     LIMIT 1;
 END $$
@@ -316,6 +316,7 @@ CREATE PROCEDURE obtener_id_por_codigo_usuario(
 )
 BEGIN
     SELECT id_usuario
+    SELECT INTO u_id_usuario
     FROM usuarios
     WHERE codigo_usuario = u_codigo
     LIMIT 1;
@@ -529,7 +530,7 @@ BEGIN
     SELECT EXISTS(
         SELECT 1
         FROM usuarios
-        WHERE correo_electornico = p_correo
+        WHERE correo_electronico = p_correo
           AND (
               p_id_excluir IS NULL
               OR id_usuario <> p_id_excluir
