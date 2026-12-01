@@ -1,0 +1,2 @@
+ALTER TABLE semestres
+MODIFY COLUMN semestre VARCHAR(20) NOT NULL;
