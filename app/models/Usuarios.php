@@ -1,7 +1,7 @@
 <?php
 
-class Usuarios{
-    
+class Usuarios
+{
     private PDO $db;
 
     public function __construct(PDO $db)
@@ -11,18 +11,30 @@ class Usuarios{
 
     public function existeCorreoOCodigo(string $correoElectronico, string $codigoUsuario): bool
     {
-        $sql = "SELECT id_usuario
-                FROM usuarios
-                WHERE correo_electronico = :correo_electronico OR codigo_usuario = :codigo_usuario
-                LIMIT 1";
+        $sql_codigo = "CALL existeCodigoUsuario(:codigo)";
+        $stmt_codigo = $this->db->prepare($sql_codigo);
+        $stmt_codigo->bindParam(':codigo', $codigoUsuario, PDO::PARAM_STR);
+        $stmt_codigo->execute();
 
-        $stmt = $this->db->prepare($sql);
-        $stmt->execute([
-            ':correo_electronico' => $correoElectronico,
-            ':codigo_usuario' => $codigoUsuario,
-        ]);
+        $existeCodigo = (bool) $stmt_codigo->fetchColumn();
 
-        return (bool) $stmt->fetchColumn();
+        $stmt_codigo->closeCursor();
+
+        if ($existeCodigo) {
+            return true;
+        }
+
+        $sql_correo = "CALL existeCorreo(:correo, NULL)";
+        $stmt_correo = $this->db->prepare($sql_correo);
+        $stmt_correo->bindParam(':correo', $codigoUsuario, PDO::PARAM_STR);
+        $stmt_correo->execute();
+
+        $existeCorreo = (bool) $stmt_correo->fetchColumn();
+
+        $stmt_correo->closeCursor();
+
+        return $existeCorreo;
+
     }
 
     public function obtenerDepartamentos(): array
@@ -36,41 +48,74 @@ class Usuarios{
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
-    public function crear(array $data): bool
+
+    public function crear(array $data, string $rol): bool
     {
-        $sql = "INSERT INTO usuarios (
-                    codigo_usuario,
-                    nombres,
-                    apellidos,
-                    puesto,
-                    fk_departamento,
-                    correo_electronico,
-                    password,
-                    rol,
-                    estatus
-                ) VALUES (
-                    :codigo_usuario,
-                    :nombres,
-                    :apellidos,
-                    :puesto,
-                    :fk_departamento,
-                    :correo_electronico,
-                    :password,
-                    :rol,
-                    :estatus
+        // Generar el hash de la contraseña
+        $passwordHash = password_hash($data['password'], PASSWORD_DEFAULT);
+
+        // Generar el token del usuario
+        $tokenUsuario = bin2hex(random_bytes(32));
+
+        // Ejecutar procedimiento de acuerdo al rol
+        switch ($rol) {
+            case 'Empleado':
+                $sql = "CALL registrar_empleado(
+                    :codigo, :nombres, :apellidos, :puesto,
+                    :departamento, :correo, :password, :token
                 )";
 
-        $stmt = $this->db->prepare($sql);
-        $stmt->bindValue(':codigo_usuario', $data['codigo_usuario'], PDO::PARAM_STR);
-        $stmt->bindValue(':nombres', $data['nombres'], PDO::PARAM_STR);
-        $stmt->bindValue(':apellidos', $data['apellidos'], PDO::PARAM_STR);
-        $stmt->bindValue(':puesto', $data['puesto'], PDO::PARAM_STR);
-        $stmt->bindValue(':fk_departamento', (int) $data['fk_departamento'], PDO::PARAM_INT);
-        $stmt->bindValue(':correo_electronico', $data['correo_electronico'], PDO::PARAM_STR);
-        $stmt->bindValue(':password', password_hash($data['password'], PASSWORD_DEFAULT), PDO::PARAM_STR);
-        $stmt->bindValue(':rol', $data['rol'] ?? 'usuario', PDO::PARAM_STR);
-        $stmt->bindValue(':estatus', (int) ($data['estatus'] ?? 1), PDO::PARAM_INT);
+                $parametros = [
+                    ':codigo' => $data['codigo_usuario'],
+                    ':nombres' => $data['nombres'],
+                    ':apellidos' => $data['apellidos'],
+                    ':puesto' => $data['puesto'],
+                    ':departamento' => (int) $data['fk_departamento'],
+                    ':correo' => $data['correo_electronico'],
+                    ':password' => $passwordHash,
+                    ':token' => $tokenUsuario
+                ];
+                break;
 
-        return $stmt->execute();
+            case 'Administrador':
+                $sql = "CALL registrar_admin(
+                    :codigo, :nombres, :apellidos, :puesto,
+                    :correo, :password, :token
+                )";
+
+                $parametros = [
+                    ':codigo' => $data['codigo_usuario'],
+                    ':nombres' => $data['nombres'],
+                    ':apellidos' => $data['apellidos'],
+                    ':puesto' => $data['puesto'],
+                    ':correo' => $data['correo_electronico'],
+                    ':password' => $passwordHash,
+                    ':token' => $tokenUsuario
+                ];
+                break;
+
+            case 'Registradora':
+                $sql = "CALL registrar_registradora(
+                    :ubicacion, :password, :token
+                )";
+
+                $parametros = [
+                    ':ubicacion' => $data['nombres'],
+                    ':password' => $passwordHash,
+                    ':token' => $tokenUsuario
+                ];
+                break;
+
+            default:
+                throw new InvalidArgumentException('Rol no válido.');
+        }
+
+        // Preparar y ejecutar el procedimiento
+        $stmt = $this->db->prepare($sql);
+        $stmt->execute($parametros);
+        $stmt->closeCursor();
+
+        return true;
     }
+
 }

@@ -2,6 +2,7 @@
 
 -- 1. CREAR-REGISTRAR EMPLEADOS, ADMINISTRADORES Y REGISTRADORAS
 -- REGISTRAR EMPLEADO
+DROP PROCEDURE IF EXISTS registrar_empleado;
 DELIMITER $$
 CREATE PROCEDURE registrar_empleado (
     IN e_codigo VARCHAR(10),
@@ -10,14 +11,16 @@ CREATE PROCEDURE registrar_empleado (
     IN e_puesto VARCHAR(30),
     IN e_departamento INT,
     IN e_correo VARCHAR(100),
-    IN e_pass TEXT
+    IN e_pass TEXT,
+    IN e_token VARCHAR(255)
     )
 BEGIN
-    INSERT INTO usuarios(codigo_usuario, nombres, apellidos, puesto, fk_departamento, correo_electronico, password, rol) 
-    VALUES(e_codigo, e_nombre, e_apellido, e_puesto, e_departamento, e_correo, e_pass, "Empleado");
+    INSERT INTO usuarios(codigo_usuario, nombres, apellidos, puesto, fk_departamento, correo_electronico, password, token_usuario, rol) 
+    VALUES(e_codigo, e_nombre, e_apellido, e_puesto, e_departamento, e_correo, e_pass, e_token, "Empleado");
 END $$
 -- REGISTRAR ADMINISTRADOR
 -- Por default, su departamento será RH (PK 1 de la tabla departamentos)
+DROP PROCEDURE IF EXISTS registrar_admin;
 DELIMITER $$
 CREATE PROCEDURE registrar_admin (
     IN a_codigo VARCHAR(10),
@@ -25,27 +28,62 @@ CREATE PROCEDURE registrar_admin (
     IN a_apellido VARCHAR(80),
     IN a_puesto VARCHAR(30),
     IN a_correo VARCHAR(100),
-    IN a_pass TEXT
+    IN a_pass TEXT,
+    IN a_token VARCHAR(255)
     )
 BEGIN
-    INSERT INTO usuarios(codigo_usuario, nombres, apellidos, puesto, fk_departamento, correo_electronico, password, rol) 
-    VALUES(a_codigo, a_nombre, a_apellido, a_puesto, 1, a_correo, a_pass, "Administrador");
+    INSERT INTO usuarios(codigo_usuario, nombres, apellidos, puesto, fk_departamento, correo_electronico, password, token_usuario, rol) 
+    VALUES(a_codigo, a_nombre, a_apellido, a_puesto, 1, a_correo, a_pass, a_token, "Administrador");
 END $$
+
 -- REGISTRAR REGISTRADORA
+DROP PROCEDURE IF EXISTS registrar_registradora;
 DELIMITER $$
+
 CREATE PROCEDURE registrar_registradora (
-    IN r_codigo VARCHAR(10),
-    IN r_unicacion VARCHAR(80),
-    IN r_pass TEXT
-    )
+    IN r_ubicacion VARCHAR(80),
+    IN r_pass TEXT,
+    IN r_token VARCHAR(255)
+)
 BEGIN
-    INSERT INTO usuarios(codigo_usuario, nombres, password, rol) 
-    VALUES(r_codigo, r_unicacion, r_pass, "Registradora");
+    DECLARE v_consecutivo INT DEFAULT 0;
+    DECLARE v_codigo VARCHAR(10);
+
+    -- Obtener el último consecutivo de las registradoras
+    SELECT COALESCE(
+        MAX(CAST(SUBSTRING(codigo_usuario, 5) AS UNSIGNED)),
+        0
+    ) + 1
+    INTO v_consecutivo
+    FROM usuarios
+    WHERE codigo_usuario REGEXP '^REG-[0-9]+$';
+
+    -- Generar el código con el formato REG-001
+    SET v_codigo = CONCAT('REG-', LPAD(v_consecutivo, 3, '0'));
+
+    -- Registrar la registradora
+    INSERT INTO usuarios (
+        codigo_usuario,
+        nombres,
+        password,
+        token_usuario,
+        rol
+    )
+    VALUES (
+        v_codigo,
+        r_ubicacion,
+        r_pass,
+        r_token,
+        'Registradora'
+    );
 END $$
+
+DELIMITER ;
 
 -- 2. EDITAR-ACTUALIZAR REGISTROS
 
 -- EDITAR EMPLEADO
+DROP PROCEDURE IF EXISTS actualizar_empleado;
 DELIMITER $$
 CREATE PROCEDURE actualizar_empleado(
     IN e_id INT,
@@ -62,6 +100,7 @@ BEGIN
 END $$
 
 -- EDITAR ADMIN
+DROP PROCEDURE IF EXISTS actualizar_admin;
 DELIMITER $$
 CREATE PROCEDURE actualizar_admin(
     IN a_id INT,
@@ -81,6 +120,7 @@ BEGIN
     WHERE id_usuario = a_id;
 END $$
 -- EDITAR REGISTRADORA
+DROP PROCEDURE IF EXISTS actualizar_registradora;
 DELIMITER $$
 CREATE PROCEDURE actualizar_registradora(
     IN r_id INT,
@@ -95,6 +135,7 @@ END $$
 
 -- 3. CREDENCIALES
 -- VALIDAR CONTRASEÑA ACTUAL
+DROP PROCEDURE IF EXISTS validar_pass;
 DELIMITER $$
 CREATE PROCEDURE validar_pass(
     IN u_id INT
@@ -109,6 +150,7 @@ DELIMITER ;
 -- ACTUALIZAR CORREO
 -- Actualiza el correo de un empleado o administrador activo,
 -- siempre que el nuevo correo no esté registrado en otra cuenta.
+DROP PROCEDURE IF EXISTS actualizar_correo;
 DELIMITER $$
 CREATE PROCEDURE actualizar_correo(
     IN p_id_usuario INT,
@@ -146,6 +188,7 @@ DELIMITER ;
 -- ACTUALIZAR CONTRASEÑA
 -- Guarda la nueva contraseña de un usuario identificado por su ID.
 -- La contraseña recibida debe estar previamente cifrada mediante un hash seguro en PHP.
+DROP PROCEDURE IF EXISTS actualizar_pass;
 DELIMITER $$
 CREATE PROCEDURE actualizar_pass(
     IN u_id INT,
@@ -169,7 +212,7 @@ DELIMITER ;
 -- 2. Comprueba que la cuenta esté activa y tenga un rol permitido.
 -- 3. Si encuentra la cuenta, marca como utilizadas las solicitudes pendientes anteriores.
 -- 4. Registra el nuevo token hasheado y su fecha de expiración.
-
+DROP PROCEDURE IF EXISTS crear_recuperacion_contrasena;
 DELIMITER $$
 CREATE PROCEDURE crear_recuperacion_contrasena(
     IN p_codigo VARCHAR(10),
@@ -215,7 +258,7 @@ DELIMITER ;
 -- Verifica que el token exista, no haya sido utilizado y no haya expirado.
 -- Si es válido, actualiza la contraseña del usuario y marca sus solicitudes
 -- pendientes como utilizadas dentro de una transacción.
-
+DROP PROCEDURE IF EXISTS completar_recuperacion_pass;
 DELIMITER $$
 CREATE PROCEDURE completar_recuperacion_pass(
     IN p_token_hash CHAR(64),
@@ -280,6 +323,7 @@ DELIMITER ;
 -- 5. BUSQUEDAS
 -- BUSCAR CORREO Y USUARIO
 -- Obtiene el ID del usuario asociado al correo electrónico proporcionado.
+DROP PROCEDURE IF EXISTS buscar_usuario_correo;
 DELIMITER $$
 CREATE PROCEDURE buscar_usuario_correo(
     IN correo VARCHAR(100)
@@ -295,6 +339,7 @@ DELIMITER;
 -- BUSCAR/OBTENER USUARIOS
 -- Consulta los datos generales de un usuario mediante su ID e incluye
 -- el nombre de su departamento cuando tiene uno asignado.
+DROP PROCEDURE IF EXISTS obtener_por_id;
 DELIMITER $$
 CREATE PROCEDURE obtener_por_id(
     IN u_id INT
@@ -309,6 +354,7 @@ DELIMITER;
 
 -- OBTENER ID POR CÓDIGO DE USUARIO
 -- Busca y devuelve el ID interno del usuario que coincide con el código proporcionado.
+DROP PROCEDURE IF EXISTS obtener_id_por_codigo_usuario;
 DELIMITER $$
 CREATE PROCEDURE obtener_id_por_codigo_usuario(
     IN u_codigo VARCHAR(10),
@@ -316,7 +362,7 @@ CREATE PROCEDURE obtener_id_por_codigo_usuario(
 )
 BEGIN
     SELECT id_usuario
-    SELECT INTO u_id_usuario
+    INTO u_id_usuario
     FROM usuarios
     WHERE codigo_usuario = u_codigo
     LIMIT 1;
@@ -325,6 +371,7 @@ DELIMITER;
 
 -- 6. LISTAS
 -- ADMINS
+DROP PROCEDURE IF EXISTS index_administradores;
 DELIMITER $$
 CREATE PROCEDURE index_administradores()
 BEGIN
@@ -340,6 +387,7 @@ BEGIN
 END $$
 DELIMITER ;
 -- EMPLEADOS
+DROP PROCEDURE IF EXISTS index_empleados;
 DELIMITER $$
 CREATE PROCEDURE index_empleados()
 BEGIN
@@ -355,6 +403,7 @@ BEGIN
 END $$
 DELIMITER ;
 -- REGISTRADORAS
+DROP PROCEDURE IF EXISTS index_registradoras;
 DELIMITER $$
 CREATE PROCEDURE index_registradoras()
 BEGIN
@@ -370,6 +419,7 @@ DELIMITER ;
 
 -- 7. FILTROS 
 -- ADMINS
+DROP PROCEDURE IF EXISTS filtrar_administradores;
 DELIMITER $$
 CREATE PROCEDURE filtrar_administradores(
     IN p_busqueda VARCHAR(100),
@@ -398,6 +448,7 @@ BEGIN
 END $$
 DELIMITER;
 -- EMPLEADOS
+DROP PROCEDURE IF EXISTS filtrar_empleados;
 DELIMITER $$
 CREATE PROCEDURE filtrar_empleados(
     IN p_busqueda VARCHAR(100),
@@ -431,6 +482,7 @@ BEGIN
 END $$
 DELIMITER ;
 -- REGISTRADORAS
+DROP PROCEDURE IF EXISTS filtrar_registradoras;
 DELIMITER $$
 CREATE PROCEDURE filtrar_registradoras(
     IN p_busqueda VARCHAR(100),
@@ -456,6 +508,7 @@ END $$
 DELIMITER ;
 
 -- DAR DE BAJA
+DROP PROCEDURE IF EXISTS dar_baja;
 DELIMITER $$
 CREATE PROCEDURE dar_baja(
     IN u_id INT
@@ -467,6 +520,7 @@ END $$
 
 -- LOGIN
 -- Con credenciales
+DROP PROCEDURE IF EXISTS login_credenciales;
 DELIMITER $$
 
 CREATE PROCEDURE login_credenciales(
@@ -486,6 +540,7 @@ END $$
 DELIMITER ;
 -- Con Google: Verificar que el correo exista en la bd y sea de un admin
 DELIMITER $$
+DROP PROCEDURE IF EXISTS login_google;
 CREATE PROCEDURE login_google(
     IN p_correo VARCHAR(255)
 )
@@ -504,6 +559,7 @@ END $$
 DELIMITER ;
 
 -- EEXISTE CODIGO DEL USUARIO
+DROP PROCEDURE IF EXISTS existeCodigoUsuario;
 DELIMITER $$
 -- Verificar si un código de usuario ya existe
 CREATE PROCEDURE existeCodigoUsuario(
@@ -521,6 +577,7 @@ END $$
 -- Verificar si un correo pertenece a otra cuenta
 -- p_id_excluir = NULL para registro
 -- p_id_excluir = ID del usuario para actualización
+DROP PROCEDURE IF EXISTS existeCorreo;
 DELIMITER $$
 CREATE PROCEDURE existeCorreo(
     IN p_correo VARCHAR(100),
