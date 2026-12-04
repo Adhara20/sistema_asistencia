@@ -18,6 +18,7 @@ BEGIN
     INSERT INTO usuarios(codigo_usuario, nombres, apellidos, puesto, fk_departamento, correo_electronico, password, token_usuario, rol) 
     VALUES(e_codigo, e_nombre, e_apellido, e_puesto, e_departamento, e_correo, e_pass, e_token, "Empleado");
 END $$
+DELIMITER ;
 -- REGISTRAR ADMINISTRADOR
 -- Por default, su departamento será RH (PK 1 de la tabla departamentos)
 DROP PROCEDURE IF EXISTS registrar_admin;
@@ -35,7 +36,7 @@ BEGIN
     INSERT INTO usuarios(codigo_usuario, nombres, apellidos, puesto, fk_departamento, correo_electronico, password, token_usuario, rol) 
     VALUES(a_codigo, a_nombre, a_apellido, a_puesto, 1, a_correo, a_pass, a_token, "Administrador");
 END $$
-
+DELIMITER ;
 -- REGISTRAR REGISTRADORA
 DROP PROCEDURE IF EXISTS registrar_registradora;
 DELIMITER $$
@@ -98,6 +99,7 @@ BEGIN
     UPDATE usuarios SET codigo_usuario = e_codigo, nombres = e_nombre, apellidos = e_apellido, puesto = e_puesto, fk_departamento = e_departamento, correo_electronico = e_correo
     WHERE id_usuario = e_id;
 END $$
+DELIMITER ;
 
 -- EDITAR ADMIN
 DROP PROCEDURE IF EXISTS actualizar_admin;
@@ -119,6 +121,8 @@ BEGIN
     correo_electronico = a_correo 
     WHERE id_usuario = a_id;
 END $$
+DELIMITER ;
+
 -- EDITAR REGISTRADORA
 DROP PROCEDURE IF EXISTS actualizar_registradora;
 DELIMITER $$
@@ -131,6 +135,7 @@ BEGIN
     nombres = r_ubicacion
     WHERE id_usuario = r_id;
 END $$
+DELIMITER ;
 
 
 -- 3. CREDENCIALES
@@ -334,7 +339,7 @@ BEGIN
     WHERE correo_electronico = correo
     LIMIT 1;
 END $$
-DELIMITER;
+DELIMITER ;
 
 -- BUSCAR/OBTENER USUARIOS
 -- Consulta los datos generales de un usuario mediante su ID e incluye
@@ -350,7 +355,7 @@ BEGIN
     WHERE u.id_usuario = u_id
     LIMIT 1;
 END $$
-DELIMITER;
+DELIMITER ;
 
 -- OBTENER ID POR CÓDIGO DE USUARIO
 -- Busca y devuelve el ID interno del usuario que coincide con el código proporcionado.
@@ -367,7 +372,7 @@ BEGIN
     WHERE codigo_usuario = u_codigo
     LIMIT 1;
 END $$
-DELIMITER;
+DELIMITER ;
 
 -- 6. LISTAS
 -- ADMINS
@@ -446,7 +451,7 @@ BEGIN
           OR (p_estatus IS NOT NULL AND estatus = p_estatus)
       );
 END $$
-DELIMITER;
+DELIMITER ;
 -- EMPLEADOS
 DROP PROCEDURE IF EXISTS filtrar_empleados;
 DELIMITER $$
@@ -517,6 +522,7 @@ BEGIN
     UPDATE usuarios SET estatus = "Baja"
     WHERE id_usuario = u_id;
 END $$
+DELIMITER ;
 
 -- LOGIN
 -- Con credenciales
@@ -539,8 +545,9 @@ BEGIN
 END $$
 DELIMITER ;
 -- Con Google: Verificar que el correo exista en la bd y sea de un admin
-DELIMITER $$
+
 DROP PROCEDURE IF EXISTS login_google;
+DELIMITER $$
 CREATE PROCEDURE login_google(
     IN p_correo VARCHAR(255)
 )
@@ -572,6 +579,7 @@ BEGIN
         WHERE codigo_usuario = p_codigo
     ) AS existe;
 END $$
+DELIMITER ;
 
 -- EXISTE CORREO
 -- Verificar si un correo pertenece a otra cuenta
