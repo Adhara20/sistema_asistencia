@@ -1,0 +1,2 @@
+ALTER TABLE semestres
+MODIFY COLUMN cerrado_por INT NULL;
