@@ -26,6 +26,7 @@ DELIMITER ;
 
 DROP PROCEDURE IF EXISTS contar_horas;
 DELIMITER $$
+
 CREATE PROCEDURE contar_horas(
     IN a_entrada_real TIME,
     IN a_hora_actual TIME,
@@ -34,28 +35,33 @@ CREATE PROCEDURE contar_horas(
     OUT a_estatus_salida VARCHAR(30)
 )
 BEGIN
-    -- Calcular el tiempo transcurrido entre entrada y salida.
+    -- Calcular el tiempo real trabajado.
     SET a_total_horas = TIMEDIFF(
         a_hora_actual,
         a_entrada_real
     );
-    -- Salida una hora o más antes del horario programado.
-    IF a_hora_actual <= SUBTIME(
-        a_hora_salida_programada,
-        '01:00:00'
-    ) THEN
+
+    -- Menos de 8 horas trabajadas.
+    IF a_total_horas < '08:00:00' THEN
+
         SET a_estatus_salida = 'Horas Incompletas';
-    -- Salida una hora o más después del horario programado.
-    ELSEIF a_hora_actual >= ADDTIME(
-        a_hora_salida_programada,
-        '01:00:00'
-    ) THEN
-        SET a_estatus_salida = 'Tiempo Extra';
-    ELSE
+
+    -- De 8 horas hasta antes de 9 horas.
+    ELSEIF a_total_horas < '09:00:00' THEN
+
         SET a_estatus_salida = 'Horas Completas';
+
+    -- 9 horas o más.
+    ELSE
+
+        SET a_estatus_salida = 'Tiempo Extra';
+
     END IF;
+
 END $$
+
 DELIMITER ;
+
 
 -- REGISTRAR SALIDA
 
@@ -133,10 +139,6 @@ END $$
 DELIMITER ;
 
 -- REGISTRAR ASISTENCIA
-DROP PROCEDURE IF EXISTS registrar_asistencia;
-DELIMITER $$
-
-
 DROP PROCEDURE IF EXISTS registrar_asistencia;
 DELIMITER $$
 
