@@ -1,4 +1,6 @@
+use sistema_asistencia;
 -- OBTENER ASISTENCIA DEL DÍA
+DROP PROCEDURE IF EXISTS obtener_asistencia_dia;
 DELIMITER $$
 CREATE PROCEDURE obtener_asistencia_dia(
     IN a_id_usuario INT,
@@ -24,6 +26,7 @@ DELIMITER ;
 
 DROP PROCEDURE IF EXISTS contar_horas;
 DELIMITER $$
+
 CREATE PROCEDURE contar_horas(
     IN a_entrada_real TIME,
     IN a_hora_actual TIME,
@@ -32,28 +35,33 @@ CREATE PROCEDURE contar_horas(
     OUT a_estatus_salida VARCHAR(30)
 )
 BEGIN
-    -- Calcular el tiempo transcurrido entre entrada y salida.
+    -- Calcular el tiempo real trabajado.
     SET a_total_horas = TIMEDIFF(
         a_hora_actual,
         a_entrada_real
     );
-    -- Salida una hora o más antes del horario programado.
-    IF a_hora_actual <= SUBTIME(
-        a_hora_salida_programada,
-        '01:00:00'
-    ) THEN
+
+    -- Menos de 8 horas trabajadas.
+    IF a_total_horas < '08:00:00' THEN
+
         SET a_estatus_salida = 'Horas Incompletas';
-    -- Salida una hora o más después del horario programado.
-    ELSEIF a_hora_actual >= ADDTIME(
-        a_hora_salida_programada,
-        '01:00:00'
-    ) THEN
-        SET a_estatus_salida = 'Tiempo Extra';
-    ELSE
+
+    -- De 8 horas hasta antes de 9 horas.
+    ELSEIF a_total_horas < '09:00:00' THEN
+
         SET a_estatus_salida = 'Horas Completas';
+
+    -- 9 horas o más.
+    ELSE
+
+        SET a_estatus_salida = 'Tiempo Extra';
+
     END IF;
+
 END $$
+
 DELIMITER ;
+
 
 -- REGISTRAR SALIDA
 
@@ -82,6 +90,7 @@ END $$
 DELIMITER ;
 
 -- REGISTRAR ENTRADA
+DROP PROCEDURE IF EXISTS registrar_entrada;
 DELIMITER $$
 CREATE PROCEDURE registrar_entrada(
     IN a_id_semestre INT,
@@ -112,6 +121,7 @@ END $$
 DELIMITER ;
 
 -- CONTAR RETARDOS
+DROP PROCEDURE IF EXISTS contar_retardos;
 DELIMITER $$
 CREATE PROCEDURE contar_retardos(
     IN a_id_usuario INT,
@@ -156,7 +166,7 @@ BEGIN
     DECLARE v_registros INT DEFAULT 0;
     DECLARE v_retardos INT DEFAULT 0;
 
-    -- Revertir la transacción y propagar errores a PHP.
+    -- Revertir la transacción ante cualquier error SQL.
     DECLARE EXIT HANDLER FOR SQLEXCEPTION
     BEGIN
         ROLLBACK;
@@ -165,15 +175,20 @@ BEGIN
 
     START TRANSACTION;
 
-    -- 1. Obtener y bloquear al usuario.
-    -- Esto serializa los registros simultáneos del mismo usuario.
-    SELECT id_usuario
-    INTO v_id_usuario
-    FROM usuarios
-    WHERE codigo_usuario = p_codigo
-      AND estatus = 'Activo'
-      AND rol <> 'Registradora'
-    FOR UPDATE;
+    -- 1. Obtener y bloquear al empleado.
+    -- El bloque local controla cuando el SELECT no encuentra filas.
+    BEGIN
+        DECLARE CONTINUE HANDLER FOR NOT FOUND
+            SET v_id_usuario = NULL;
+
+        SELECT id_usuario
+        INTO v_id_usuario
+        FROM usuarios
+        WHERE codigo_usuario = p_codigo
+          AND estatus = 'Activo'
+          AND rol <> 'Registradora'
+        FOR UPDATE;
+    END;
 
     IF v_id_usuario IS NULL THEN
         SIGNAL SQLSTATE '45000'
@@ -181,14 +196,19 @@ BEGIN
             'El usuario no existe, está inactivo o no puede registrar asistencia';
     END IF;
 
-    -- Obtener la hora actual después de adquirir el bloqueo.
+    -- Obtener la hora después de bloquear al empleado.
     SET v_hora_actual = CURTIME();
 
     -- 2. Obtener el semestre vigente.
-    -- El procedimiento valida que exista exactamente uno.
     CALL obtener_semestre_vigente(v_id_semestre);
 
-    -- 3. Verificar que exista exactamente un horario actual.
+    IF v_id_semestre IS NULL THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT =
+            'No se pudo determinar el semestre vigente';
+    END IF;
+
+    -- 3. Comprobar que exista exactamente un horario actual.
     SELECT COUNT(*)
     INTO v_registros
     FROM horario
@@ -205,13 +225,21 @@ BEGIN
             'Existe más de un horario actual para el semestre';
     END IF;
 
+    -- Obtener las horas programadas.
     CALL obtener_hora_entrada_salida(
         v_id_semestre,
         v_hora_entrada,
         v_hora_salida_programada
     );
 
-    -- 4. Buscar asistencias abiertas de hoy.
+    IF v_hora_entrada IS NULL
+       OR v_hora_salida_programada IS NULL THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT =
+            'No se pudo obtener el horario del semestre';
+    END IF;
+
+    -- 4. Contar las asistencias abiertas de hoy.
     SELECT COUNT(*)
     INTO v_registros
     FROM asistencia
@@ -225,23 +253,35 @@ BEGIN
             'Existen varias asistencias abiertas hoy. Contacte a RH';
     END IF;
 
-    -- 5A. Si hay una entrada abierta, registrar la salida.
+    -- 5A. Existe una entrada abierta: registrar salida.
     IF v_registros = 1 THEN
 
-        CALL obtener_asistencia_dia(
-            v_id_usuario,
-            v_id_asistencia,
-            v_entrada_real
-        );
+        -- Inicializar y recuperar la asistencia abierta.
+        SET v_id_asistencia = NULL;
+        SET v_entrada_real = NULL;
 
-        -- Validar que se haya obtenido el registro.
-        IF v_id_asistencia IS NULL OR v_entrada_real IS NULL THEN
+        BEGIN
+            DECLARE CONTINUE HANDLER FOR NOT FOUND
+            BEGIN
+                SET v_id_asistencia = NULL;
+                SET v_entrada_real = NULL;
+            END;
+
+            CALL obtener_asistencia_dia(
+                v_id_usuario,
+                v_id_asistencia,
+                v_entrada_real
+            );
+        END;
+
+        IF v_id_asistencia IS NULL
+           OR v_entrada_real IS NULL THEN
             SIGNAL SQLSTATE '45000'
             SET MESSAGE_TEXT =
                 'No se pudo obtener la asistencia abierta';
         END IF;
 
-        -- Calcular duración y estado de salida.
+        -- Calcular duración y estatus de salida.
         CALL contar_horas(
             v_entrada_real,
             v_hora_actual,
@@ -250,7 +290,7 @@ BEGIN
             v_estatus_salida
         );
 
-        -- Actualizar el registro existente.
+        -- Actualizar la asistencia existente.
         CALL registrar_salida(
             v_id_asistencia,
             v_hora_actual,
@@ -268,8 +308,8 @@ BEGIN
 
     ELSE
 
-        -- 5B. Si no hay entrada abierta, verificar
-        -- que no exista ya una asistencia completa hoy.
+        -- 5B. No existe una entrada abierta.
+        -- Comprobar si ya existe una asistencia hoy.
         SELECT COUNT(*)
         INTO v_registros
         FROM asistencia
@@ -299,15 +339,14 @@ BEGIN
             v_estatus_entrada
         );
 
-        -- Contar los retardos del semestre, incluyendo
-        -- el registro recién insertado.
+        -- Contar los retardos del semestre.
         CALL contar_retardos(
             v_id_usuario,
             v_id_semestre,
             v_retardos
         );
 
-        -- Generar notificaciones al alcanzar cada umbral.
+        -- Generar notificaciones al alcanzar los umbrales.
         IF v_estatus_entrada = 'Retraso' THEN
 
             IF v_retardos = 5 THEN
@@ -331,7 +370,9 @@ BEGIN
     END IF;
 
 END $$
+
 DELIMITER ;
+
 
 
 -- FILTRAR ASISTENCIAS
@@ -444,6 +485,11 @@ BEGIN
         d.departamento,
         a.entrada,
         a.salida,
+        CASE
+            WHEN a.salida IS NOT NULL
+            THEN TIMEDIFF(a.salida, a.entrada)
+            ELSE NULL
+        END AS horas_trabajadas,
         a.estatus_entrada,
         a.estatus_salida
     FROM asistencia AS a

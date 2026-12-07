@@ -1,5 +1,8 @@
 -- OBTENER EL SEMESTRE VIGENTE
+DROP PROCEDURE IF EXISTS obtener_semestre_vigente;
+
 DELIMITER $$
+
 CREATE PROCEDURE obtener_semestre_vigente(
     OUT s_id_semestre INT
 )
@@ -12,7 +15,9 @@ BEGIN
     INTO v_cantidad, s_id_semestre
     FROM semestres
     WHERE estatus = 'En curso'
-      AND CURDATE() BETWEEN inicio AND cierre;
+      AND inicio IS NOT NULL
+      AND inicio <= CURDATE()
+      AND (cierre IS NULL OR CURDATE() <= cierre);
 
     IF v_cantidad = 0 THEN
 
@@ -30,6 +35,7 @@ BEGIN
 
     END IF;
 END $$
+
 DELIMITER ;
 
 
