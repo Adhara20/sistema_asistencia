@@ -1,0 +1,2 @@
+ALTER TABLE usuarios ADD COLUMN correo_verificado TINYINT(1) NOT NULL DEFAULT 0;
+
