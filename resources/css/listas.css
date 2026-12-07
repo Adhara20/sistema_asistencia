@@ -463,6 +463,16 @@
   background-color: var(--color-inactive);
 }
 
+.estado-programado {
+  border-color: var(--color-warning, #d97706);
+  background-color: var(--color-warning-bg, #fef3c7);
+  color: var(--color-warning, #b45309);
+}
+
+.estado-programado .estado-indicador {
+  background-color: var(--color-warning, #d97706);
+}
+
 /* ACCESIBILIDAD DEL TECLADO */
 
 .modulo-listas button:focus-visible,
