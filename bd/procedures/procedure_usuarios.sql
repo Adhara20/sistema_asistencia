@@ -12,17 +12,21 @@ CREATE PROCEDURE registrar_empleado (
     IN e_departamento INT,
     IN e_correo VARCHAR(100),
     IN e_pass TEXT,
-    IN e_token VARCHAR(255)
+    IN e_token VARCHAR(255),
+    IN e_id_google VARCHAR(255),
+    IN e_correo_verificado TINYINT(1)
     )
 BEGIN
-    INSERT INTO usuarios(codigo_usuario, nombres, apellidos, puesto, fk_departamento, correo_electronico, password, token_usuario, rol) 
-    VALUES(e_codigo, e_nombre, e_apellido, e_puesto, e_departamento, e_correo, e_pass, e_token, "Empleado");
+    INSERT INTO usuarios(codigo_usuario, nombres, apellidos, puesto, fk_departamento, correo_electronico, password, token_usuario, rol, id_google, correo_verificado) 
+    VALUES(e_codigo, e_nombre, e_apellido, e_puesto, e_departamento, e_correo, e_pass, e_token, "Empleado", e_id_google,e_correo_verificado);
 END $$
 DELIMITER ;
 -- REGISTRAR ADMINISTRADOR
 -- Por default, su departamento será RH (PK 1 de la tabla departamentos)
+
 DROP PROCEDURE IF EXISTS registrar_admin;
 DELIMITER $$
+
 CREATE PROCEDURE registrar_admin (
     IN a_codigo VARCHAR(10),
     IN a_nombre VARCHAR(80),
@@ -30,14 +34,44 @@ CREATE PROCEDURE registrar_admin (
     IN a_puesto VARCHAR(30),
     IN a_correo VARCHAR(100),
     IN a_pass TEXT,
-    IN a_token VARCHAR(255)
-    )
+    IN a_token VARCHAR(255),
+    IN a_id_google VARCHAR(255),
+    IN a_correo_verificado TINYINT(1)
+)
 BEGIN
-    INSERT INTO usuarios(codigo_usuario, nombres, apellidos, puesto, fk_departamento, correo_electronico, password, token_usuario, rol) 
-    VALUES(a_codigo, a_nombre, a_apellido, a_puesto, 1, a_correo, a_pass, a_token, "Administrador");
+    INSERT INTO usuarios (
+        codigo_usuario,
+        nombres,
+        apellidos,
+        puesto,
+        fk_departamento,
+        correo_electronico,
+        password,
+        token_usuario,
+        rol,
+        id_google,
+        correo_verificado
+    )
+    VALUES (
+        a_codigo,
+        a_nombre,
+        a_apellido,
+        a_puesto,
+        1,
+        a_correo,
+        a_pass,
+        a_token,
+        'Administrador',
+        a_id_google,
+        a_correo_verificado
+    );
 END $$
+
 DELIMITER ;
+
+
 -- REGISTRAR REGISTRADORA
+
 DROP PROCEDURE IF EXISTS registrar_registradora;
 DELIMITER $$
 
@@ -63,19 +97,24 @@ BEGIN
     SET v_codigo = CONCAT('REG-', LPAD(v_consecutivo, 3, '0'));
 
     -- Registrar la registradora
+    -- No utiliza Google ni tiene correo verificado
     INSERT INTO usuarios (
         codigo_usuario,
         nombres,
         password,
         token_usuario,
-        rol
+        rol,
+        id_google,
+        correo_verificado
     )
     VALUES (
         v_codigo,
         r_ubicacion,
         r_pass,
         r_token,
-        'Registradora'
+        'Registradora',
+        NULL,
+        0
     );
 END $$
 
