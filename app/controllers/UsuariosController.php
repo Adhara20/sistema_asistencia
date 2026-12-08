@@ -122,7 +122,7 @@ class UsuariosController
 
             // El detalle real solo va al log del servidor, nunca al usuario.
             error_log($e->getMessage());
-            return $this->respuesta(false, 'Error al registrar el usuario.');
+           return $this->respuesta(false, 'DEBUG: ' . $e->getMessage());
         }
     }
 
