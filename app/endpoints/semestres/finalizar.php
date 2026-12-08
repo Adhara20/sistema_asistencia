@@ -23,7 +23,7 @@ if (
     http_response_code(403);
     echo json_encode([
         'success' => false,
-        'mensaje' => 'Token CSRF inválido.'
+        'mensaje' => 'Solo el Administrador puede modificar.'
     ]);
     exit;
 }

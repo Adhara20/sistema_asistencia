@@ -120,8 +120,12 @@ $mapaAdmins = $semestresModel->listarAdministradores();
                                     $fechaInicio = !empty($semestre['inicio']) ? date('Y/m/d', strtotime($semestre['inicio'])) : 'Sin definir';
                                     $fechaCierre = !empty($semestre['cierre']) ? date('Y/m/d', strtotime($semestre['cierre'])) : 'Sin definir';
                                 
+                                    $estatusSemestre = trim((string) ($semestre['estatus'] ?? ''));
                                     $cerradoPorRaw = trim((string) ($semestre['cerrado_por'] ?? ''));
-                                    if ($cerradoPorRaw === '' || $cerradoPorRaw === '0') {
+                                                                    
+                                    if (strcasecmp($estatusSemestre, 'Cerrado') !== 0) {
+                                        $cerradoPor = '—';
+                                    } elseif ($cerradoPorRaw === '' || $cerradoPorRaw === '0') {
                                         $cerradoPor = '—';
                                     } elseif (ctype_digit($cerradoPorRaw) && isset($mapaAdmins[(int) $cerradoPorRaw])) {
                                         $cerradoPor = $mapaAdmins[(int) $cerradoPorRaw];
@@ -189,7 +193,9 @@ $mapaAdmins = $semestresModel->listarAdministradores();
                                                                 aria-label="Cerrar semestre <?= htmlspecialchars($nombreSemestre, ENT_QUOTES, 'UTF-8') ?>"
                                                                 title="Cerrar semestre">
                                                             <svg viewBox="0 0 24 24" aria-hidden="true">
-                                                                <path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m4 4v6m6-6v6"></path>
+                                                                <circle cx="12" cy="12" r="9"></circle>
+                                                                <path d="m14.5 9.5-5 5"></path>
+                                                                <path d="m9.5 9.5 5 5"></path>
                                                             </svg>
                                                         </button>
                                                     <?php endif; ?>
@@ -204,20 +210,28 @@ $mapaAdmins = $semestresModel->listarAdministradores();
                         </tbody>
                     </table>
                 </div>
-                <div class="flex items-center gap-8 justify-center mt-4">
-                    <button disabled class="rounded-md border border-slate-300 p-2.5 text-center text-sm transition-all shadow-sm hover:shadow-lg text-slate-600 hover:text-white hover:bg-slate-800 hover:border-slate-800 focus:text-white focus:bg-slate-800 focus:border-slate-800 active:border-slate-800 active:text-white active:bg-slate-800 disabled:pointer-events-none disabled:opacity-50 disabled:shadow-none" type="button">
+                <div class="flex items-center gap-8 justify-center mt-4" id="paginacion-semestres">
+                    <button id="btn-pag-anterior"
+                            disabled
+                            aria-label="Página anterior"
+                            class="rounded-md border border-slate-300 p-2.5 text-center text-sm transition-all shadow-sm hover:shadow-lg text-slate-600 hover:text-white hover:bg-slate-800 hover:border-slate-800 focus:text-white focus:bg-slate-800 focus:border-slate-800 active:border-slate-800 active:text-white active:bg-slate-800 disabled:pointer-events-none disabled:opacity-50 disabled:shadow-none"
+                            type="button">
                         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="w-4 h-4">
-                        <path fill-rule="evenodd" d="M11.03 3.97a.75.75 0 0 1 0 1.06l-6.22 6.22H21a.75.75 0 0 1 0 1.5H4.81l6.22 6.22a.75.75 0 1 1-1.06 1.06l-7.5-7.5a.75.75 0 0 1 0-1.06l7.5-7.5a.75.75 0 0 1 1.06 0Z" clip-rule="evenodd" />
+                            <path fill-rule="evenodd" d="M11.03 3.97a.75.75 0 0 1 0 1.06l-6.22 6.22H21a.75.75 0 0 1 0 1.5H4.81l6.22 6.22a.75.75 0 1 1-1.06 1.06l-7.5-7.5a.75.75 0 0 1 0-1.06l7.5-7.5a.75.75 0 0 1 1.06 0Z" clip-rule="evenodd" />
                         </svg>
                     </button>
-                    
+                                                            
                     <p class="text-slate-600">
-                        Pagina <strong class="text-slate-800">1</strong> de&nbsp;<strong class="text-slate-800">1</strong>
+                        Pagina <strong id="pag-actual" class="text-slate-800">1</strong> de&nbsp;<strong id="pag-total" class="text-slate-800">1</strong>
                     </p>
-                    
-                    <button disabled class="rounded-md border border-slate-300 p-2.5 text-center text-sm transition-all shadow-sm hover:shadow-lg text-slate-600 hover:text-white hover:bg-slate-800 hover:border-slate-800 focus:text-white focus:bg-slate-800 focus:border-slate-800 active:border-slate-800 active:text-white active:bg-slate-800 disabled:pointer-events-none disabled:opacity-50 disabled:shadow-none" type="button">
+                                                            
+                    <button id="btn-pag-siguiente"
+                            disabled
+                            aria-label="Página siguiente"
+                            class="rounded-md border border-slate-300 p-2.5 text-center text-sm transition-all shadow-sm hover:shadow-lg text-slate-600 hover:text-white hover:bg-slate-800 hover:border-slate-800 focus:text-white focus:bg-slate-800 focus:border-slate-800 active:border-slate-800 active:text-white active:bg-slate-800 disabled:pointer-events-none disabled:opacity-50 disabled:shadow-none"
+                            type="button">
                         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="w-4 h-4">
-                        <path fill-rule="evenodd" d="M12.97 3.97a.75.75 0 0 1 1.06 0l7.5 7.5a.75.75 0 0 1 0 1.06l-7.5 7.5a.75.75 0 1 1-1.06-1.06l6.22-6.22H3a.75.75 0 0 1 0-1.5h16.19l-6.22-6.22a.75.75 0 0 1 0-1.06Z" clip-rule="evenodd" />
+                            <path fill-rule="evenodd" d="M12.97 3.97a.75.75 0 0 1 1.06 0l7.5 7.5a.75.75 0 0 1 0 1.06l-7.5 7.5a.75.75 0 1 1-1.06-1.06l6.22-6.22H3a.75.75 0 0 1 0-1.5h16.19l-6.22-6.22a.75.75 0 0 1 0-1.06Z" clip-rule="evenodd" />
                         </svg>
                     </button>
                 </div>
@@ -228,27 +242,27 @@ $mapaAdmins = $semestresModel->listarAdministradores();
 
                 <!-- Bloque 1 -->
                 <form id="form-horario">
-    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div>
-            <label for="hora_entrada" class="block text-label font-medium text-gris mb-1">Hora de entrada</label>
-            <input type="time" id="hora_entrada" name="hora_entrada" class="text-input input-lg">
-        </div>
-        <div>
-            <label for="hora_salida" class="block text-label font-medium text-gris mb-1">Hora de salida</label>
-            <input type="time" id="hora_salida" name="hora_salida" class="text-input input-lg">
-        </div>
-    </div>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div>
+                            <label for="hora_entrada" class="block text-label font-medium text-gris mb-1">Hora de entrada</label>
+                            <input type="time" id="hora_entrada" name="hora_entrada" class="text-input input-lg">
+                        </div>
+                        <div>
+                            <label for="hora_salida" class="block text-label font-medium text-gris mb-1">Hora de salida</label>
+                            <input type="time" id="hora_salida" name="hora_salida" class="text-input input-lg">
+                        </div>
+                    </div>
 
-    <div class="flex flex-col-reverse sm:flex-row sm:justify-end gap-3 pt-4 border-t border-gray-200">
-        <button type="button" id="btn-cancelar-horario" class="px-5 py-2.5 text-sm font-bold text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-gray-200 transition-all cursor-pointer">
-            Cancelar
-        </button>
+                    <div class="flex flex-col-reverse sm:flex-row sm:justify-end gap-3 pt-4 border-t border-gray-200">
+                        <button type="button" id="btn-cancelar-horario" class="px-5 py-2.5 text-sm font-bold text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-gray-200 transition-all cursor-pointer">
+                            Cancelar
+                        </button>
 
-        <button type="submit" class="px-6 py-2.5 text-sm font-bold text-white bg-blue-600 rounded-lg hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500/30 transition-all cursor-pointer">
-            Aceptar
-        </button>
-    </div>
-</form>
+                        <button type="submit" class="px-6 py-2.5 text-sm font-bold text-white bg-blue-600 rounded-lg hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500/30 transition-all cursor-pointer">
+                            Aceptar
+                        </button>
+                    </div>
+                </form>
             </section>
         </div>
       </main>
@@ -259,4 +273,5 @@ $mapaAdmins = $semestresModel->listarAdministradores();
 <script type="module" src="http://localhost:5173/resources/js/semestres/finalizar.js"></script>
 <script type="module" src="http://localhost:5173/resources/js/semestres/filtrar.js"></script>
 <script type="module" src="http://localhost:5173/resources/js/semestres/horario.js"></script>
+<script type="module" src="http://localhost:5173/resources/js/semestres/paginado.js"></script>
 </html>
