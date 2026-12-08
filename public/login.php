@@ -1,17 +1,14 @@
 <?php
- 
 session_start();
- 
-// Token CSRF: se crea una vez por sesión y viaja en un input oculto (empleados)
-// y se reutiliza en la petición de Google. El endpoint lo compara con el de la sesión.
+require __DIR__ . '/../app/helpers/auth.php';
+cargar_env(__DIR__ . '/../.env');
+
 if (empty($_SESSION['csrf_token'])) {
     $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
 }
- 
-
 $googleClientId = $_ENV['GOOGLE_CLIENT_ID'] ?? '';
- 
 ?>
+
 <!DOCTYPE html>
 <html lang="es">
 <head>
@@ -74,7 +71,7 @@ $googleClientId = $_ENV['GOOGLE_CLIENT_ID'] ?? '';
                 el botón oficial de Google.
             -->
             <div class="flex justify-center mb-6">
-                <div id="botonGoogle" data-client-id="<?= htmlspecialchars($googleConfig['client_id'], ENT_QUOTES, 'UTF-8') ?>"></div>
+               <div id="botonGoogle" data-client-id="<?= htmlspecialchars($googleClientId, ENT_QUOTES, 'UTF-8') ?>"></div>
             </div>
  
             <div class="space-y-2 text-left text-xs text-[var(--color-gris)] mb-6">

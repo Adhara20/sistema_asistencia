@@ -144,8 +144,7 @@ class UsuariosController
         }
 
         // UN SOLO mensaje para cualquier fallo (código inexistente, contraseña
-        // mala, usuario dado de baja...). Si dijéramos cuál falló, un atacante
-        // podría descubrir qué números de empleado existen.
+        // mala, usuario dado de baja...).
         $generico = 'Número de empleado o contraseña incorrectos.';
 
         try {

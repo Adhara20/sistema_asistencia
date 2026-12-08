@@ -6,8 +6,8 @@ const URL_LOGIN_GOOGLE = "/sistema_asistencia/app/endpoints/auth/login_google.ph
 
 // A dónde ir según el rol que devuelve el servidor. AJUSTA las rutas a las reales.
 const DESTINOS = {
-    Administrador: "/sistema_asistencia/public/admin/dashboard_admin.php",
-    Empleado: "/sistema_asistencia/public/empleado/dashboard_empleado.php",
+    Administrador: "/sistema_asistencia/public/dashboard/admin.php",
+    Empleado: "/sistema_asistencia/public/dashboard/empleado.php",
     // Pantalla de la registradora (donde los empleados marcan entrada/salida).
     Registradora: "/sistema_asistencia/public/registradora/registrar_asistencia.php",
 };
