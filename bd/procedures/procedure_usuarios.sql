@@ -17,7 +17,7 @@ CREATE PROCEDURE registrar_empleado (
     IN e_correo_verificado TINYINT(1)
     )
 BEGIN
-    INSERT INTO usuarios(codigo_usuario, nombres, apellidos, puesto, fk_departamento, correo_electronico, password, token_usuario, rol, id_google, correo_verificado) 
+    INSERT INTO usuarios(codigo_usuario, nombres, apellidos, puesto, fk_departamento, correo_electronico, password, token_usuario, rol, google_id, correo_verificado) 
     VALUES(e_codigo, e_nombre, e_apellido, e_puesto, e_departamento, e_correo, e_pass, e_token, "Empleado", e_id_google,e_correo_verificado);
 END $$
 DELIMITER ;
@@ -49,7 +49,7 @@ BEGIN
         password,
         token_usuario,
         rol,
-        id_google,
+        google_id,
         correo_verificado
     )
     VALUES (
@@ -104,7 +104,7 @@ BEGIN
         password,
         token_usuario,
         rol,
-        id_google,
+        google_id,
         correo_verificado
     )
     VALUES (
