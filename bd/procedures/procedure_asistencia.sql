@@ -377,6 +377,7 @@ DELIMITER ;
 
 -- FILTRAR ASISTENCIAS
 
+
 DROP PROCEDURE IF EXISTS filtrar_asistencia;
 DELIMITER $$
 
@@ -388,7 +389,8 @@ CREATE PROCEDURE filtrar_asistencia(
     IN p_empleado VARCHAR(100),
     IN p_id_departamento INT,
     IN p_estatus_entrada VARCHAR(20),
-    IN p_estatus_salida VARCHAR(30)
+    IN p_estatus_salida VARCHAR(30),
+    IN p_alcance VARCHAR(10)
 )
 BEGIN
     DECLARE v_rol VARCHAR(20) DEFAULT NULL;
@@ -400,7 +402,7 @@ BEGIN
         RESIGNAL;
     END;
 
-    -- 1. Validar que el usuario consultante exista.
+    -- 1. Validar al consultante.
     SELECT COUNT(*)
     INTO v_cantidad
     FROM usuarios
@@ -418,14 +420,27 @@ BEGIN
     FROM usuarios
     WHERE id_usuario = p_id_consultante;
 
-    -- 2. Impedir que las registradoras consulten el historial.
+    -- 2. Validar rol y alcance solicitado.
     IF v_rol = 'Registradora' THEN
         SIGNAL SQLSTATE '45000'
         SET MESSAGE_TEXT =
-            'Las registradoras no tienen permiso para consultar asistencias';
+            'Las registradoras no pueden consultar asistencias';
     END IF;
 
-    -- 3. Validar el rango de fechas.
+    IF p_alcance IS NULL
+       OR p_alcance NOT IN ('PERSONAL', 'GENERAL') THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'El alcance de consulta no es válido';
+    END IF;
+
+    IF p_alcance = 'GENERAL'
+       AND v_rol <> 'Administrador' THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT =
+            'Solo los administradores pueden consultar el historial general';
+    END IF;
+
+    -- 3. Validar rango de fechas.
     IF p_fecha_desde IS NOT NULL
        AND p_fecha_hasta IS NOT NULL
        AND p_fecha_desde > p_fecha_hasta THEN
@@ -434,15 +449,14 @@ BEGIN
             'La fecha inicial no puede ser posterior a la fecha final';
     END IF;
 
-    -- 4. Validar el estatus de entrada.
+    -- 4. Validar estatus de entrada.
     IF p_estatus_entrada IS NOT NULL
        AND p_estatus_entrada NOT IN ('A tiempo', 'Retraso') THEN
         SIGNAL SQLSTATE '45000'
-        SET MESSAGE_TEXT =
-            'El estatus de entrada no es válido';
+        SET MESSAGE_TEXT = 'El estatus de entrada no es válido';
     END IF;
 
-    -- 5. Validar el estatus de salida.
+    -- 5. Validar estatus de salida.
     IF p_estatus_salida IS NOT NULL
        AND p_estatus_salida NOT IN (
            'Horas Completas',
@@ -450,15 +464,12 @@ BEGIN
            'Tiempo Extra'
        ) THEN
         SIGNAL SQLSTATE '45000'
-        SET MESSAGE_TEXT =
-            'El estatus de salida no es válido';
+        SET MESSAGE_TEXT = 'El estatus de salida no es válido';
     END IF;
 
     -- 6. Determinar el semestre.
     IF p_id_semestre IS NULL THEN
-
         CALL obtener_semestre_vigente(v_id_semestre);
-
     ELSE
         SELECT COUNT(*)
         INTO v_cantidad
@@ -467,14 +478,13 @@ BEGIN
 
         IF v_cantidad = 0 THEN
             SIGNAL SQLSTATE '45000'
-            SET MESSAGE_TEXT =
-                'El semestre seleccionado no existe';
+            SET MESSAGE_TEXT = 'El semestre seleccionado no existe';
         END IF;
 
         SET v_id_semestre = p_id_semestre;
     END IF;
 
-    -- 7. Consultar las asistencias aplicando los filtros.
+    -- 7. Consultar las asistencias.
     SELECT
         a.id_asistencia,
         a.fecha,
@@ -500,16 +510,18 @@ BEGIN
     LEFT JOIN departamentos AS d
         ON u.fk_departamento = d.id_departamento
     WHERE
-        -- Los empleados solo pueden consultar sus registros.
+        -- PERSONAL: solo registros propios.
+        -- GENERAL: registros de todos los empleados.
         (
-            v_rol = 'Administrador'
-            OR a.fk_usuario = p_id_consultante
+            (p_alcance = 'PERSONAL'
+                AND a.fk_usuario = p_id_consultante)
+            OR
+            (p_alcance = 'GENERAL'
+                AND v_rol = 'Administrador')
         )
 
-        -- Semestre seleccionado.
         AND a.fk_semestre = v_id_semestre
 
-        -- Filtros por fechas.
         AND (
             p_fecha_desde IS NULL
             OR a.fecha >= p_fecha_desde
@@ -519,10 +531,10 @@ BEGIN
             OR a.fecha <= p_fecha_hasta
         )
 
-        -- Empleado: código, nombre o apellido.
-        -- Este filtro solo se aplica a administradores.
+        -- Los filtros de empleado y departamento
+        -- solo aplican al alcance GENERAL.
         AND (
-            v_rol <> 'Administrador'
+            p_alcance <> 'GENERAL'
             OR p_empleado IS NULL
             OR p_empleado = ''
             OR u.codigo_usuario LIKE CONCAT('%', p_empleado, '%')
@@ -530,20 +542,17 @@ BEGIN
                 LIKE CONCAT('%', p_empleado, '%')
         )
 
-        -- Departamento: solo administradores.
         AND (
-            v_rol <> 'Administrador'
+            p_alcance <> 'GENERAL'
             OR p_id_departamento IS NULL
             OR u.fk_departamento = p_id_departamento
         )
 
-        -- Estatus de entrada.
         AND (
             p_estatus_entrada IS NULL
             OR a.estatus_entrada = p_estatus_entrada
         )
 
-        -- Estatus de salida.
         AND (
             p_estatus_salida IS NULL
             OR a.estatus_salida = p_estatus_salida
@@ -555,26 +564,29 @@ END $$
 
 DELIMITER ;
 
--- OBTENER HISTORIAL DE ASISTENCIAS
+-- OBTENER EL HISTORIAL
 
 DROP PROCEDURE IF EXISTS historial_asistencia;
 DELIMITER $$
 
 CREATE PROCEDURE historial_asistencia(
     IN p_id_consultante INT,
-    IN p_id_semestre INT
+    IN p_id_semestre INT,
+    IN p_alcance VARCHAR(10)
 )
 BEGIN
     CALL filtrar_asistencia(
         p_id_consultante,
         p_id_semestre,
-        NULL,  -- Fecha inicial
-        NULL,  -- Fecha final
-        NULL,  -- Empleado
-        NULL,  -- Departamento
-        NULL,  -- Estatus de entrada
-        NULL   -- Estatus de salida
+        NULL,       -- Fecha inicial
+        NULL,       -- Fecha final
+        NULL,       -- Empleado
+        NULL,       -- Departamento
+        NULL,       -- Estatus de entrada
+        NULL,       -- Estatus de salida
+        p_alcance
     );
 END $$
 
 DELIMITER ;
+
