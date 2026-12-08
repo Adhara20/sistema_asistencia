@@ -3,12 +3,12 @@
 class Usuarios
 {
     private PDO $db;
- 
+
     public function __construct(PDO $db)
     {
         $this->db = $db;
     }
- 
+
     /**
      * Revisa si un número de empleado / ID de dispositivo ya existe.
      */
@@ -19,16 +19,16 @@ class Usuarios
         $stmt = $this->db->prepare("CALL existeCodigoUsuario(:codigo)");
         $stmt->bindValue(':codigo', $codigoUsuario, PDO::PARAM_STR);
         $stmt->execute();
- 
+
         // El procedure devuelve una columna "existe" (1 o 0).
         $existe = (bool) $stmt->fetchColumn();
- 
+
         // Un CALL deja resultados pendientes en la conexión; si no se cierran,
-        // la siguiente consulta falla 
+        // la siguiente consulta falla
         $stmt->closeCursor();
         return $existe;
     }
- 
+
     /**
      * Revisa si un correo ya pertenece a otra cuenta.
      * $excluirId = null  -> registro (revisa todos los usuarios)
@@ -38,14 +38,14 @@ class Usuarios
     {
         $stmt = $this->db->prepare("CALL existeCorreo(:correo, :excluir)");
         $stmt->bindValue(':correo', $correo, PDO::PARAM_STR);
-        $stmt->bindValue(':excluir',$excluirId,$excluirId === null ? PDO::PARAM_NULL : PDO::PARAM_INT);
+        $stmt->bindValue(':excluir', $excluirId, $excluirId === null ? PDO::PARAM_NULL : PDO::PARAM_INT);
         $stmt->execute();
         $existe = (bool) $stmt->fetchColumn();
         $stmt->closeCursor();
- 
+
         return $existe;
     }
- 
+
     /**
      * Crea un usuario llamando al procedure que corresponde a su rol.
      * Los datos ya vienen validados por el controlador.
@@ -55,10 +55,10 @@ class Usuarios
         // La contraseña NUNCA se guarda en texto plano: se guarda su hash.
         // El hash se verifica después con password_verify() en el login.
         $passwordHash = password_hash($data['password'], PASSWORD_DEFAULT);
- 
+
         // Token único del usuario (64 caracteres hexadecimales).
         $tokenUsuario = bin2hex(random_bytes(32));
- 
+
         switch ($rol) {
             case 'Empleado':
                 $sql = "CALL registrar_empleado(
@@ -76,7 +76,7 @@ class Usuarios
                     ':token'        => $tokenUsuario,
                 ];
                 break;
- 
+
             case 'Administrador':
                 // El procedure asigna solo el departamento RH (id 1).
                 $sql = "CALL registrar_admin(
@@ -93,7 +93,7 @@ class Usuarios
                     ':token'     => $tokenUsuario,
                 ];
                 break;
- 
+
             case 'Registradora':
                 // El procedure genera solo el ID (REG-001, REG-002...).
                 // "nombres" funciona aquí como Nombre/Ubicación.
@@ -104,22 +104,22 @@ class Usuarios
                     ':token'     => $tokenUsuario,
                 ];
                 break;
- 
+
             default:
                 throw new InvalidArgumentException('Rol no válido.');
         }
- 
+
         $stmt = $this->db->prepare($sql);
         $stmt->execute($parametros);
         $stmt->closeCursor();
- 
+
         return true;
     }
-     /**
-     * Datos para el login con número de empleado (procedure login_credenciales).
-     * Devuelve id_usuario, codigo_usuario, password (HASH), rol y estatus,
-     * o null si el código no existe. El hash NUNCA sale del servidor.
-     */
+    /**
+    * Datos para el login con número de empleado (procedure login_credenciales).
+    * Devuelve id_usuario, codigo_usuario, password (HASH), rol y estatus,
+    * o null si el código no existe. El hash NUNCA sale del servidor.
+    */
     public function obtenerParaLogin(string $codigo): ?array
     {
         $stmt = $this->db->prepare("CALL login_credenciales(:codigo)");
@@ -147,7 +147,7 @@ class Usuarios
 
         return $fila ?: null;
     }
- // ------------------------------------------------------------------
+    // ------------------------------------------------------------------
     // LISTAS (index / filtrar) y BAJA
     // ------------------------------------------------------------------
 
@@ -195,8 +195,11 @@ class Usuarios
 
         if ($tipo === 'empleados') {
             $stmt = $this->db->prepare("CALL {$procedure}(:busqueda, :estatus, :departamento)");
-            $stmt->bindValue(':departamento', $departamento,
-                $departamento === null ? PDO::PARAM_NULL : PDO::PARAM_INT);
+            $stmt->bindValue(
+                ':departamento',
+                $departamento,
+                $departamento === null ? PDO::PARAM_NULL : PDO::PARAM_INT
+            );
         } else {
             $stmt = $this->db->prepare("CALL {$procedure}(:busqueda, :estatus)");
         }
@@ -241,5 +244,23 @@ class Usuarios
         $stmt->execute();
         $stmt->closeCursor();
     }
-    //obtenerDepartamentos() ya NO va aquí. Vive en el modelo Departamentos (regla: no duplicar consultas).
+
+    // Metodo para obtener los datos del usuario (para perfil y editar)
+    public function obtenerPorId(int $idUsuario): ?array
+    {
+        // Procedure
+        $sql = 'CALL obtener_por_id(:id_usuario)';
+        // Preparar
+        $stmt = $this->db->prepare($sql);
+        // Vincular parametros
+        $stmt->bindValue(':id_usuario', $idUsuario, PDO::PARAM_INT);
+        // Ejecutar
+        $stmt->execute();
+        // Guardar en arreglo asociativo
+        $usuario = $stmt->fetch(PDO::FETCH_ASSOC);
+        // Cerrar consoulta
+        $stmt->closeCursor();
+        // Retornar resultado
+        return $usuario ?: null;
+    }
 }

@@ -383,18 +383,33 @@ DELIMITER ;
 -- BUSCAR/OBTENER USUARIOS
 -- Consulta los datos generales de un usuario mediante su ID e incluye
 -- el nombre de su departamento cuando tiene uno asignado.
+
 DROP PROCEDURE IF EXISTS obtener_por_id;
 DELIMITER $$
+
 CREATE PROCEDURE obtener_por_id(
     IN u_id INT
 )
 BEGIN
-    SELECT u.codigo_usuario, u.nombres, u.apellidos, u.rol, d.departamento, u.fk_departamento, u.puesto, u.correo_electronico
-    FROM usuarios u LEFT JOIN departamentos d ON u.fk_departamento = d.id_departamento
+    SELECT
+        u.codigo_usuario,
+        u.nombres,
+        u.apellidos,
+        u.rol,
+        d.departamento,
+        u.fk_departamento,
+        u.puesto,
+        u.correo_electronico,
+        u.estatus
+    FROM usuarios u
+    LEFT JOIN departamentos d
+        ON u.fk_departamento = d.id_departamento
     WHERE u.id_usuario = u_id
     LIMIT 1;
 END $$
+
 DELIMITER ;
+
 
 -- OBTENER ID POR CÓDIGO DE USUARIO
 -- Busca y devuelve el ID interno del usuario que coincide con el código proporcionado.
