@@ -2,6 +2,8 @@
 
 require_once __DIR__ . '/../models/Usuarios.php';
 require_once __DIR__ . '/../models/Departamentos.php';
+require_once __DIR__ . '/AsistenciaController.php';
+
 
 /**
  * Responsabilidad: validar los datos, decidir qué método del modelo ejecutar
@@ -11,11 +13,14 @@ class UsuariosController
 {
     private Usuarios $usuarioModel;
     private Departamentos $departamentoModel;
+    private AsistenciaController $asistenciaController;
 
     public function __construct(PDO $conn)
     {
         $this->usuarioModel = new Usuarios($conn);
         $this->departamentoModel = new Departamentos($conn);
+        $this->asistenciaController = new AsistenciaController();
+
     }
 
     public function obtenerDepartamentos(): array
@@ -191,7 +196,7 @@ class UsuariosController
             return $this->respuesta(false, 'No se recibió la credencial de Google.');
         }
 
-       require_once dirname(__DIR__, 2) . '/vendor/autoload.php';
+        require_once dirname(__DIR__, 2) . '/vendor/autoload.php';
 
         $clientId = $_ENV['GOOGLE_CLIENT_ID'] ?? '';
         if ($clientId === '') {
@@ -234,7 +239,7 @@ class UsuariosController
         ];
     }
 
-    
+
     // LISTAS (index / filtrar) y BAJA
 
     private const TIPOS_LISTA = ['administradores', 'empleados', 'registradoras'];
@@ -357,5 +362,107 @@ class UsuariosController
     private function respuesta(bool $success, string $mensaje): array
     {
         return ['success' => $success, 'mensaje' => $mensaje];
+    }
+
+
+    // Adhara: Consultar Perfil --->
+    public function consultarPerfil(
+        array $sesion,
+        array $filtros = []
+    ): array {
+
+        // Obtener el ID de usuario y convertirlo a entero.
+        $idUsuario = filter_var(
+            $sesion['id_usuario'] ?? null,
+            FILTER_VALIDATE_INT,
+            ['options' => ['min_range' => 1]]
+        );
+
+        // Obtener el rol de la sesión.
+        $rol = $sesion['rol'] ?? null;
+
+        // Validar la sesión y el rol.
+        if (
+            $idUsuario === false
+            || !in_array($rol, ['Empleado', 'Administrador'], true)
+        ) {
+            return [
+                'ok' => false,
+                'mensaje' => 'No tienes permiso para consultar este perfil.'
+            ];
+        }
+
+        try {
+            // Obtener los datos del usuario.
+            $perfil = $this->usuarioModel->obtenerPorId($idUsuario);
+
+            if ($perfil === null) {
+                return [
+                    'ok' => false,
+                    'mensaje' => 'No se encontró el perfil del usuario.'
+                ];
+            }
+
+
+            // Consultar los retardos que lleva en el semestre actual
+            $retardosSemestre = $this->asistenciaController->consultarRetardosSemestreActual($idUsuario);
+
+
+            // Obtener el historial personal aplicando los filtros recibidos.
+            $historial = $this->consultarHistorialPersonal(
+                $sesion,
+                $filtros
+            );
+
+            if (!$historial['ok']) {
+                return $historial;
+            }
+
+            // Retornar perfil e historial filtrado.
+            return [
+                'ok' => true,
+                'perfil' => $perfil,
+                'historial' => $historial['datos'],
+                'retardos_semestre' => $retardosSemestre
+            ];
+
+        } catch (PDOException $e) {
+            error_log($e->getMessage());
+
+            return [
+                'ok' => false,
+                'mensaje' => 'Ocurrió un error al consultar el perfil.'
+            ];
+        }
+    }
+
+
+    // HISTORIAL DE ASISTENCIA PERSONAL ----------------------------->>>>>
+    public function consultarHistorialPersonal(array $sesion, array $filtros = []): array
+    {
+        // - Obtener el rol de la sesión
+        $rol = $sesion['rol'] ?? null;
+
+        // - Validar que sea las Registradoras
+        if (!in_array($rol, ['Empleado', 'Administrador'], true)) {
+            return [
+                'ok' => false,
+                'mensaje' => 'No tienes permiso para consultar el historial.'
+            ];
+        }
+
+        // - Obtener el tipo de Acceso (si fue con credenciales )
+        $sesionPersonal = $sesion;
+        // - Forzar que el metodo de login sea por credenciales
+        // Así el Administrador no verá el historial general en el perfil
+        // sino, el del empleado del perfil
+
+        $sesionPersonal['metodo_login'] = 'credenciales';
+
+        // Retornar el metodo de consultarHistorial con el tipo de Acceso
+        return $this->asistenciaController->consultarHistorial(
+            $filtros,
+            $sesionPersonal
+        );
     }
 }

@@ -1,3 +1,30 @@
+<?php
+
+session_start();
+
+// Generar token CSRF y guardarlo en la sesión
+if (empty($_SESSION['csrf_token'])) {
+    $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+}
+
+require_once dirname(__DIR__, 2) . '/app/models/Conexion.php';
+require_once dirname(__DIR__, 2) . '/app/models/Departamentos.php';
+require_once dirname(__DIR__, 2) . '/app/models/Semestres.php';
+
+
+// Aquí también debe estar cargada la conexión a la base de datos.
+$conexion = new Conexion();
+$conn = $conexion->conectar();
+
+// Crear los objetos usando la conexión real del proyecto
+$modeloSemestres = new Semestres($conn);
+$modeloDepartamentos = new Departamentos($conn);
+
+// Consultar los datos
+$semestres = $modeloSemestres->listar();
+$departamentos = $modeloDepartamentos->obtenerTodos();
+
+?>
 <!DOCTYPE html>
 <html lang="es">
 <head>
@@ -11,12 +38,18 @@
 </head>
 <body>
 
+<!-- ENVIAR TOKEN CSRF -->
+<input
+    type="hidden"
+    id="csrf_token"
+    value="<?= htmlspecialchars($_SESSION['csrf_token'], ENT_QUOTES, 'UTF-8') ?>"
+>
     <div class="app-layout">
 
       <?php
       include('../complementos/sidebar.php');
-      include('../complementos/header.php')
-      ?>
+include('../complementos/header.php')
+?>
 
       <main class="app-main-container">
         <div class="card-listas"> 
@@ -25,24 +58,138 @@
                 <h2 class="lista-titulo">Historial de Asistencia</h2>
                 <p class="lista-descripcion">Consulta y filtra los registros de entrada, salida y retardos del personal.</p>
             </div>
+            
 
-            <div style="display: flex; align-items: center; justify-content: flex-end; gap: 0.5rem; margin-bottom: 1rem;">
-                <label class="lista-busqueda">
-                    <svg viewBox="0 0 24 24"
-                         aria-hidden="true"
-                         class="icono-busqueda">
-                        <circle cx="11" cy="11" r="7"></circle>
-                        <path d="m16 16 4 4"></path>
-                    </svg>
-                    <input type="search" name="buscar" placeholder="Buscar..." aria-label="Buscar">
-                </label>
 
-                <summary class="boton-filtros" aria-label="Mostrar u ocultar filtros" title="Filtros adicionales">
-                    <svg viewBox="0 0 24 24" aria-hidden="true" class="icono-filtro">
-                        <path d="M4 5h16l-6.5 7.5V19l-3 1v-7.5L4 5Z"></path>
-                    </svg>
-                </summary>
-            </div>
+<div class="lista-barra-acciones">
+  <div class="lista-controles">
+    <label class="lista-busqueda">
+      <!-- Conserva aquí tu icono de búsqueda -->
+      <input
+        type="search"
+        id="buscar-historial"
+        placeholder="Buscar empleado..."
+      >
+    </label>
+
+    <details class="filtros-desplegables">
+      <summary
+        class="boton-filtros"
+        title="Filtros adicionales"
+        aria-label="Mostrar u ocultar filtros"
+      >
+        <!-- Conserva aquí tu SVG del icono de filtros -->
+        <svg
+          class="icono-filtro"
+          viewBox="0 0 24 24"
+          aria-hidden="true"
+        >
+          <path d="M4 6h16M7 12h10m-7 6h4" />
+        </svg>
+      </summary>
+
+      
+<div class="panel-filtros">
+  <h3 class="filtros-titulo">Filtrar asistencia</h3>
+
+  <div class="filtros-campos">
+    <div class="campo-filtro">
+      <label for="filtro-semestre">Semestre</label>
+      <select
+        id="filtro-semestre"
+        name="id_semestre"
+        class="control-filtro"
+      >
+        <option value="">Todos los semestres</option>
+    <?php foreach ($semestres as $semestre): ?>
+        <option value="<?= htmlspecialchars((string) $semestre['id_semestre'], ENT_QUOTES, 'UTF-8') ?>">
+            <?= htmlspecialchars((string) $semestre['semestre'], ENT_QUOTES, 'UTF-8') ?>
+        </option>
+    <?php endforeach; ?>
+      </select>
+    </div>
+
+    <div class="campo-filtro">
+      <label for="filtro-fecha-desde">Fecha desde</label>
+      <input
+        type="date"
+        id="filtro-fecha-desde"
+        name="fecha_desde"
+        class="control-filtro"
+      >
+    </div>
+
+    <div class="campo-filtro">
+      <label for="filtro-fecha-hasta">Fecha hasta</label>
+      <input
+        type="date"
+        id="filtro-fecha-hasta"
+        name="fecha_hasta"
+        class="control-filtro"
+      >
+    </div>
+
+    <div class="campo-filtro">
+      <label for="filtro-departamento">Departamento</label>
+      <select
+        id="filtro-departamento"
+        name="id_departamento"
+        class="control-filtro"
+      >
+        <option value="">Todos los departamentos</option>
+    <?php foreach ($departamentos as $departamento): ?>
+        <option value="<?= htmlspecialchars((string) $departamento['id_departamento'], ENT_QUOTES, 'UTF-8') ?>">
+            <?= htmlspecialchars((string) $departamento['departamento'], ENT_QUOTES, 'UTF-8') ?>
+        </option>
+    <?php endforeach; ?>
+      </select>
+    </div>
+
+    <div class="campo-filtro">
+      <label for="filtro-estatus-entrada">Estado de entrada</label>
+      <select
+        id="filtro-estatus-entrada"
+        name="estatus_entrada"
+        class="control-filtro"
+      >
+        <option value="">Todos</option>
+        <option value="A tiempo">A tiempo</option>
+        <option value="Retraso">Retraso</option>
+      </select>
+    </div>
+
+    <div class="campo-filtro">
+      <label for="filtro-estatus-salida">Estado de salida</label>
+      <select
+        id="filtro-estatus-salida"
+        name="estatus_salida"
+        class="control-filtro"
+      >
+        <option value="">Todos</option>
+        <option value="Horas Completas">Horas completas</option>
+        <option value="Horas Incompletas">Horas incompletas</option>
+        <option value="Tiempo Extra">Tiempo extra</option>
+      </select>
+    </div>
+  </div>
+
+  <div class="filtros-acciones">
+    <button type="button" class="boton-limpiar-filtros">
+      Limpiar
+    </button>
+
+    <button type="button" class="boton-aplicar-filtros">
+      Aplicar filtros
+    </button>
+  </div>
+</div>
+
+    </details>
+  </div>
+</div>
+
+
+
 
             <div class="lista-tabla-contenedor">
                 <table class="lista-tabla">
@@ -56,107 +203,9 @@
                         <th scope="col">Salida</th>
                         <th scope="col">Est. Entrada</th>
                         <th scope="col">Est. Salida</th>
-                        <th scope="col">Retardos</th>
-                        <th>Acciones</th>
                       </tr>
                     </thead>
                     <tbody>
-                        <tr>
-                            <td>06/11/2026</td>
-                            <td class="dato-identificador">000001</td>
-                            <td class="dato-nombre">Juan Pérez</td>
-                            <td>Tecnología</td>
-                            <td>08:00 AM</td>
-                            <td>05:00 PM</td>
-                            <td>A tiempo</td>
-                            <td>Horas completas</td>
-                            <td>0</td>
-                            <td class="celda-acciones">
-                                <div class="acciones-lista">
-                                    <button type="button" class="boton-icono boton-editar"
-                                            aria-label="Editar empleado Gaspar Antunes"
-                                            title="Editar empleado">
-                                        <!-- Icono de edición -->
-                                        <svg viewBox="0 0 24 24" aria-hidden="true">
-                                            <path d="M12 20h9"></path>
-                                            <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L9 17l-4 1 1-4Z"></path>
-                                        </svg>
-                                    </button>
-                                    <button type="button" class="boton-icono boton-eliminar"
-                                            aria-label="Eliminar empleado Gaspar Antunes"
-                                            title="Eliminar empleado">
-                                        <!-- Icono de eliminación -->
-                                        <svg viewBox="0 0 24 24" aria-hidden="true">
-                                            <path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m4 4v6m6-6v6"></path>
-                                        </svg>
-                                    </button>
-                                </div>
-                            </td>
-                        </tr>
-                        <tr>
-                            <td>06/11/2026</td>
-                            <td class="dato-identificador">000002</td>
-                            <td class="dato-nombre">María López</td>
-                            <td>RRHH</td>
-                            <td>08:15 AM</td>
-                            <td>06:00 PM</td>
-                            <td>Retardo</td>
-                            <td>Horas extras</td>
-                            <td>1</td>
-                            <td class="celda-acciones">
-                                <div class="acciones-lista">
-                                    <button type="button" class="boton-icono boton-editar"
-                                            aria-label="Editar empleado Gaspar Antunes"
-                                            title="Editar empleado">
-                                        <!-- Icono de edición -->
-                                        <svg viewBox="0 0 24 24" aria-hidden="true">
-                                            <path d="M12 20h9"></path>
-                                            <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L9 17l-4 1 1-4Z"></path>
-                                        </svg>
-                                    </button>
-                                    <button type="button" class="boton-icono boton-eliminar"
-                                            aria-label="Eliminar empleado Gaspar Antunes"
-                                            title="Eliminar empleado">
-                                        <!-- Icono de eliminación -->
-                                        <svg viewBox="0 0 24 24" aria-hidden="true">
-                                            <path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m4 4v6m6-6v6"></path>
-                                        </svg>
-                                    </button>
-                                </div>
-                            </td>
-                        </tr>
-                        <tr>
-                            <td>06/11/2026</td>
-                            <td class="dato-identificador">000003</td>
-                            <td class="dato-nombre">Carlos Gómez</td>
-                            <td>Ventas</td>
-                            <td>08:00 AM</td>
-                            <td>05:00 PM</td>
-                            <td>A tiempo</td>
-                            <td>Horas completas</td>
-                            <td>0</td>
-                            <td class="celda-acciones">
-                                <div class="acciones-lista">
-                                    <button type="button" class="boton-icono boton-editar"
-                                            aria-label="Editar empleado Gaspar Antunes"
-                                            title="Editar empleado">
-                                        <!-- Icono de edición -->
-                                        <svg viewBox="0 0 24 24" aria-hidden="true">
-                                            <path d="M12 20h9"></path>
-                                            <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L9 17l-4 1 1-4Z"></path>
-                                        </svg>
-                                    </button>
-                                    <button type="button" class="boton-icono boton-eliminar"
-                                            aria-label="Eliminar empleado Gaspar Antunes"
-                                            title="Eliminar empleado">
-                                        <!-- Icono de eliminación -->
-                                        <svg viewBox="0 0 24 24" aria-hidden="true">
-                                            <path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m4 4v6m6-6v6"></path>
-                                        </svg>
-                                    </button>
-                                </div>
-                            </td>
-                        </tr>
                     </tbody>
                 </table>
             </div>
@@ -169,4 +218,9 @@
 
 </body>
 <script src="../../resources/js/lista_usuarios.js"></script>
+
+<script
+    type="module"
+    src="http://localhost:5173/resources/js/asistencia/historial.js">
+</script>
 </html>
