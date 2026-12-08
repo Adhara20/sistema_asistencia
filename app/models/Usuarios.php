@@ -62,9 +62,10 @@ class Usuarios
         switch ($rol) {
             case 'Empleado':
                 $sql = "CALL registrar_empleado(
-                    :codigo, :nombres, :apellidos, :puesto,
-                    :departamento, :correo, :password, :token
-                )";
+    :codigo, :nombres, :apellidos, :puesto,
+    :departamento, :correo, :password, :token,
+    :id_google, :correo_verificado
+)";
                 $parametros = [
                     ':codigo'       => $data['codigo_usuario'],
                     ':nombres'      => $data['nombres'],
@@ -74,16 +75,18 @@ class Usuarios
                     ':correo'       => $data['correo_electronico'],
                     ':password'     => $passwordHash,
                     ':token'        => $tokenUsuario,
+                    ':id_google'          => null,
+                    ':correo_verificado'  => 0
                 ];
                 break;
 
             case 'Administrador':
                 // El procedure asigna solo el departamento RH (id 1).
-                $sql = "CALL registrar_admin(
-                    :codigo, :nombres, :apellidos, :puesto,
-                    :correo, :password, :token
-                )";
-                $parametros = [
+                $sql = "CALL registrar_empleado(
+    :codigo, :nombres, :apellidos, :puesto,
+    :departamento, :correo, :password, :token,
+    :id_google, :correo_verificado)";               
+             $parametros = [
                     ':codigo'    => $data['codigo_usuario'],
                     ':nombres'   => $data['nombres'],
                     ':apellidos' => $data['apellidos'],
@@ -91,6 +94,8 @@ class Usuarios
                     ':correo'    => $data['correo_electronico'],
                     ':password'  => $passwordHash,
                     ':token'     => $tokenUsuario,
+                    ':id_google'          => null,
+                    ':correo_verificado'  => 0
                 ];
                 break;
 
@@ -110,11 +115,24 @@ class Usuarios
         }
 
         $stmt = $this->db->prepare($sql);
-        $stmt->execute($parametros);
+
+        foreach ($parametros as $nombre => $valor) {
+        $tipo = PDO::PARAM_STR;
+
+        if ($valor === null) {
+        $tipo = PDO::PARAM_NULL;
+        } elseif (is_int($valor)) {
+        $tipo = PDO::PARAM_INT;
+    }
+
+    $stmt->bindValue($nombre, $valor, $tipo);
+}
+
+         $stmt->execute();
         $stmt->closeCursor();
 
         return true;
-    }
+        }
     /**
     * Datos para el login con número de empleado (procedure login_credenciales).
     * Devuelve id_usuario, codigo_usuario, password (HASH), rol y estatus,
