@@ -47,61 +47,110 @@ class Usuarios
     }
 
     /**
+     * Guarda el hash de un token de verificación para un empleado o administrador.
+     * El procedimiento establece la expiración a 24 horas usando la hora de MySQL.
+     */
+    public function guardarTokenVerificacion(string $correo, string $tokenHash): bool
+    {
+        $stmt = $this->db->prepare(
+            "CALL crear_verificacion_correo(:correo, :token_hash)"
+        );
+        $stmt->bindValue(':correo', $correo, PDO::PARAM_STR);
+        $stmt->bindValue(':token_hash', $tokenHash, PDO::PARAM_STR);
+        $stmt->execute();
+        $actualizado = (bool) $stmt->fetchColumn();
+        $stmt->closeCursor();
+
+        return $actualizado;
+    }
+
+    /**
+     * Marca como verificado al usuario asociado a un token válido y vigente.
+     */
+    public function completarVerificacionCorreo(string $tokenHash): bool
+    {
+        $stmt = $this->db->prepare(
+            "CALL completar_verificacion_correo(:token_hash)"
+        );
+        $stmt->bindValue(':token_hash', $tokenHash, PDO::PARAM_STR);
+        $stmt->execute();
+        $verificado = (bool) $stmt->fetchColumn();
+        $stmt->closeCursor();
+
+        return $verificado;
+    }
+
+    /**
+     * Vincula el ID (sub) de Google a un administrador ya verificado.
+     * El procedimiento evita que un mismo ID de Google se vincule a dos usuarios.
+     */
+    public function vincularGoogleAdmin(int $idUsuario, string $idGoogle): bool
+    {
+        $stmt = $this->db->prepare(
+            "CALL vincular_google_admin(:id_usuario, :id_google)"
+        );
+        $stmt->bindValue(':id_usuario', $idUsuario, PDO::PARAM_INT);
+        $stmt->bindValue(':id_google', $idGoogle, PDO::PARAM_STR);
+        $stmt->execute();
+        $vinculado = (bool) $stmt->fetchColumn();
+        $stmt->closeCursor();
+
+        return $vinculado;
+    }
+
+    /**
      * Crea un usuario llamando al procedure que corresponde a su rol.
      * Los datos ya vienen validados por el controlador.
      */
     public function crear(array $data, string $rol): bool
     {
-        // La contraseña NUNCA se guarda en texto plano: se guarda su hash.
-        // El hash se verifica después con password_verify() en el login.
+        // La contraseña se almacena siempre como hash, nunca en texto plano.
         $passwordHash = password_hash($data['password'], PASSWORD_DEFAULT);
-
-        // Token único del usuario (64 caracteres hexadecimales).
         $tokenUsuario = bin2hex(random_bytes(32));
 
         switch ($rol) {
             case 'Empleado':
+                // registrar_empleado recibe exactamente 10 argumentos.
                 $sql = "CALL registrar_empleado(
-    :codigo, :nombres, :apellidos, :puesto,
-    :departamento, :correo, :password, :token,
-    :id_google, :correo_verificado
-)";
+                    :codigo, :nombres, :apellidos, :puesto,
+                    :departamento, :correo, :password, :token,
+                    :id_google, :correo_verificado
+                )";
                 $parametros = [
-                    ':codigo'       => $data['codigo_usuario'],
-                    ':nombres'      => $data['nombres'],
-                    ':apellidos'    => $data['apellidos'],
-                    ':puesto'       => $data['puesto'],
-                    ':departamento' => (int) $data['fk_departamento'],
-                    ':correo'       => $data['correo_electronico'],
-                    ':password'     => $passwordHash,
-                    ':token'        => $tokenUsuario,
-                    ':id_google'          => null,
-                    ':correo_verificado'  => 0
+                    ':codigo'            => $data['codigo_usuario'],
+                    ':nombres'           => $data['nombres'],
+                    ':apellidos'         => $data['apellidos'],
+                    ':puesto'            => $data['puesto'],
+                    ':departamento'      => (int) $data['fk_departamento'],
+                    ':correo'            => $data['correo_electronico'],
+                    ':password'          => $passwordHash,
+                    ':token'             => $tokenUsuario,
+                    ':id_google'         => null,
+                    ':correo_verificado' => 0,
                 ];
                 break;
 
             case 'Administrador':
-                // El procedure asigna solo el departamento RH (id 1).
-                $sql = "CALL registrar_empleado(
-    :codigo, :nombres, :apellidos, :puesto,
-    :departamento, :correo, :password, :token,
-    :id_google, :correo_verificado)";               
-             $parametros = [
-                    ':codigo'    => $data['codigo_usuario'],
-                    ':nombres'   => $data['nombres'],
-                    ':apellidos' => $data['apellidos'],
-                    ':puesto'    => $data['puesto'],
-                    ':correo'    => $data['correo_electronico'],
-                    ':password'  => $passwordHash,
-                    ':token'     => $tokenUsuario,
-                    ':id_google'          => null,
-                    ':correo_verificado'  => 0
+                // registrar_admin recibe exactamente 9 argumentos.
+                $sql = "CALL registrar_admin(
+                    :codigo, :nombres, :apellidos, :puesto,
+                    :correo, :password, :token,
+                    :id_google, :correo_verificado
+                )";
+                $parametros = [
+                    ':codigo'            => $data['codigo_usuario'],
+                    ':nombres'           => $data['nombres'],
+                    ':apellidos'         => $data['apellidos'],
+                    ':puesto'            => $data['puesto'],
+                    ':correo'            => $data['correo_electronico'],
+                    ':password'          => $passwordHash,
+                    ':token'             => $tokenUsuario,
+                    ':id_google'         => null,
+                    ':correo_verificado' => 0,
                 ];
                 break;
 
             case 'Registradora':
-                // El procedure genera solo el ID (REG-001, REG-002...).
-                // "nombres" funciona aquí como Nombre/Ubicación.
                 $sql = "CALL registrar_registradora(:ubicacion, :password, :token)";
                 $parametros = [
                     ':ubicacion' => $data['nombres'],
@@ -115,24 +164,24 @@ class Usuarios
         }
 
         $stmt = $this->db->prepare($sql);
-
         foreach ($parametros as $nombre => $valor) {
-        $tipo = PDO::PARAM_STR;
+            if ($valor === null) {
+                $tipo = PDO::PARAM_NULL;
+            } elseif (is_int($valor)) {
+                $tipo = PDO::PARAM_INT;
+            } else {
+                $tipo = PDO::PARAM_STR;
+            }
 
-        if ($valor === null) {
-        $tipo = PDO::PARAM_NULL;
-        } elseif (is_int($valor)) {
-        $tipo = PDO::PARAM_INT;
-    }
+            $stmt->bindValue($nombre, $valor, $tipo);
+        }
 
-    $stmt->bindValue($nombre, $valor, $tipo);
-}
-
-         $stmt->execute();
+        $stmt->execute();
         $stmt->closeCursor();
 
         return true;
-        }
+    }
+
     /**
     * Datos para el login con número de empleado (procedure login_credenciales).
     * Devuelve id_usuario, codigo_usuario, password (HASH), rol y estatus,

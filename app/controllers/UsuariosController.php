@@ -2,6 +2,7 @@
 
 require_once __DIR__ . '/../models/Usuarios.php';
 require_once __DIR__ . '/../models/Departamentos.php';
+require_once __DIR__ . '/../services/Correo.php';
 require_once __DIR__ . '/AsistenciaController.php';
 
 
@@ -14,13 +15,14 @@ class UsuariosController
     private Usuarios $usuarioModel;
     private Departamentos $departamentoModel;
     private AsistenciaController $asistenciaController;
+    private Correo $correoService;
 
     public function __construct(PDO $conn)
     {
         $this->usuarioModel = new Usuarios($conn);
         $this->departamentoModel = new Departamentos($conn);
         $this->asistenciaController = new AsistenciaController();
-
+        $this->correoService = new Correo();
     }
 
     public function obtenerDepartamentos(): array
@@ -36,35 +38,29 @@ class UsuariosController
     public function registrar(array $post): array
     {
         $rol           = $post['rol'] ?? '';
-        $codigoUsuario = trim($post['num_empleado'] ?? '');
-        $nombres       = trim($post['nombres'] ?? '');
-        $apellidos     = trim($post['apellidos'] ?? '');
-        $puesto        = trim($post['puesto'] ?? '');
-        $correo        = trim($post['correo'] ?? '');
+        $codigoUsuario = trim((string) ($post['num_empleado'] ?? ''));
+        $nombres       = trim((string) ($post['nombres'] ?? ''));
+        $apellidos     = trim((string) ($post['apellidos'] ?? ''));
+        $puesto        = trim((string) ($post['puesto'] ?? ''));
+        $correo        = trim((string) ($post['correo'] ?? ''));
         $password      = (string) ($post['password'] ?? '');
 
-        // El rol viene del formulario, pero el servidor NO confía en él: se revalida.
         if (!in_array($rol, ['Empleado', 'Administrador', 'Registradora'], true)) {
             return $this->respuesta(false, 'Rol de usuario no válido.');
         }
 
-        // Campos que todos los roles necesitan.
         if ($nombres === '' || $password === '') {
             return $this->respuesta(false, 'Completa los campos obligatorios.');
         }
 
-        // Longitudes máximas = tamaño de las columnas/parámetros de los procedures.
-        // mb_strlen cuenta caracteres (strlen contaría de más con acentos y ñ).
         if (mb_strlen($nombres) > 80 || mb_strlen($apellidos) > 80
             || mb_strlen($puesto) > 30 || mb_strlen($correo) > 100
             || mb_strlen($codigoUsuario) > 10) {
             return $this->respuesta(false, 'Alguno de los campos excede la longitud permitida.');
         }
 
-        // Datos que se mandarán al modelo (se van llenando según el rol).
         $data = ['nombres' => $nombres, 'password' => $password];
 
-        // Empleado y Administrador comparten estos campos.
         if ($rol === 'Empleado' || $rol === 'Administrador') {
             if ($codigoUsuario === '' || $apellidos === '' || $puesto === '' || $correo === '') {
                 return $this->respuesta(false, 'Completa los campos obligatorios.');
@@ -79,8 +75,6 @@ class UsuariosController
             $data['correo_electronico'] = $correo;
         }
 
-        // Solo el Empleado elige departamento (el Administrador va a RH
-        // automáticamente, lo asigna el procedure registrar_admin).
         if ($rol === 'Empleado') {
             $fkDepartamento = filter_var(
                 $post['departamento'] ?? '',
@@ -93,14 +87,12 @@ class UsuariosController
             $data['fk_departamento'] = $fkDepartamento;
         }
 
-        // Reglas de contraseña del PDF (se validan una sola vez, en un método aparte).
         $errorPassword = $this->validarPassword($password);
         if ($errorPassword !== null) {
             return $this->respuesta(false, $errorPassword);
         }
 
         try {
-            // Duplicados: la registradora no tiene número de empleado ni correo.
             if ($rol !== 'Registradora') {
                 if ($this->usuarioModel->existeCodigoUsuario($codigoUsuario)) {
                     return $this->respuesta(false, 'Ese número de empleado ya está registrado.');
@@ -111,18 +103,48 @@ class UsuariosController
             }
 
             $this->usuarioModel->crear($data, $rol);
-            return $this->respuesta(true, 'Usuario registrado correctamente.');
+
+            // Las registradoras no tienen correo y no requieren verificación.
+            if ($rol === 'Registradora') {
+                return $this->respuesta(true, 'Registradora creada correctamente.');
+            }
+
+            // El token original solo se envía por correo. En la BD se guarda SHA-256.
+            $token = bin2hex(random_bytes(32));
+            $tokenHash = hash('sha256', $token);
+
+            try {
+                if (!$this->usuarioModel->guardarTokenVerificacion($correo, $tokenHash)) {
+                    error_log('No se pudo guardar el token de verificación para: ' . $correo);
+                    return $this->respuesta(
+                        true,
+                        'La cuenta se creó, pero no se pudo preparar la verificación. Contacta al administrador del sistema.'
+                    );
+                }
+
+                $nombreCompleto = trim($nombres . ' ' . $apellidos);
+                $this->correoService->enviarVerificacion($correo, $nombreCompleto, $token);
+            } catch (Throwable $mailError) {
+                // La cuenta queda creada y pendiente de verificación. No exponer credenciales SMTP.
+                error_log('Error enviando verificación de correo: ' . $mailError->getMessage());
+                return $this->respuesta(
+                    true,
+                    'La cuenta se creó, pero no se pudo enviar el correo de verificación. Revisa la configuración SMTP o solicita un nuevo envío.'
+                );
+            }
+
+            return $this->respuesta(
+                true,
+                'Usuario registrado. Enviamos un enlace de verificación a tu correo; debes abrirlo antes de iniciar sesión.'
+            );
 
         } catch (PDOException $e) {
-            // Respaldo: si dos peticiones simultáneas pasan el "existe..." al mismo
-            // tiempo, el UNIQUE de la BD lo detiene y cae aquí (código 23000).
             if ($e->getCode() === '23000') {
                 return $this->respuesta(false, 'El correo electrónico o número de empleado ya está registrado.');
             }
 
-            // El detalle real solo va al log del servidor, nunca al usuario.
             error_log($e->getMessage());
-           return $this->respuesta(false, 'DEBUG: ' . $e->getMessage());
+            return $this->respuesta(false, 'Ocurrió un error al registrar el usuario.');
         }
     }
 
@@ -136,15 +158,13 @@ class UsuariosController
      */
     public function login(array $post): array
     {
-        $codigo   = trim($post['num_empleado'] ?? '');
+        $codigo   = trim((string) ($post['num_empleado'] ?? ''));
         $password = (string) ($post['password'] ?? '');
 
         if ($codigo === '' || $password === '') {
             return $this->respuesta(false, 'Ingresa tu número de empleado y tu contraseña.');
         }
 
-        // UN SOLO mensaje para cualquier fallo (código inexistente, contraseña
-        // mala, usuario dado de baja...).
         $generico = 'Número de empleado o contraseña incorrectos.';
 
         try {
@@ -153,18 +173,22 @@ class UsuariosController
                 : null;
 
             if ($usuario === null) {
-                // Verificar un hash tarda; si el usuario no existe respondiéramos
-                // al instante y la diferencia de tiempo delataría que no existe.
-                // Gastamos un tiempo equivalente.
                 password_hash($password, PASSWORD_DEFAULT);
                 return $this->respuesta(false, $generico);
             }
 
-            // password_verify compara la contraseña contra el hash guardado.
             if (!password_verify($password, $usuario['password'])
                 || $usuario['estatus'] !== 'Activo'
                 || !in_array($usuario['rol'], ['Empleado', 'Administrador', 'Registradora'], true)) {
                 return $this->respuesta(false, $generico);
+            }
+
+            if (in_array($usuario['rol'], ['Empleado', 'Administrador'], true)
+                && (int) ($usuario['correo_verificado'] ?? 0) !== 1) {
+                return $this->respuesta(
+                    false,
+                    'Tu correo todavía no está verificado. Revisa tu bandeja de entrada y abre el enlace de verificación.'
+                );
             }
 
             return [
@@ -172,8 +196,8 @@ class UsuariosController
                 'mensaje' => 'Inicio de sesión correcto.',
                 'usuario' => [
                     'id_usuario' => (int) $usuario['id_usuario'],
-                    // Admin por credenciales = vista de empleado (ver nota del método).
-                    'rol'        => $usuario['rol'] === 'Registradora' ? 'Registradora' : 'Empleado',
+                    // Conserva la regla actual: el admin que entra con credenciales usa vista de empleado.
+                    'rol' => $usuario['rol'] === 'Registradora' ? 'Registradora' : 'Empleado',
                 ],
             ];
 
@@ -195,37 +219,66 @@ class UsuariosController
             return $this->respuesta(false, 'No se recibió la credencial de Google.');
         }
 
-        require_once dirname(__DIR__, 2) . '/vendor/autoload.php';
+        $autoload = dirname(__DIR__, 2) . '/vendor/autoload.php';
+        if (!is_file($autoload)) {
+            error_log('No se encontró vendor/autoload.php.');
+            return $this->respuesta(false, 'Error de configuración del inicio de sesión con Google.');
+        }
+        require_once $autoload;
 
-        $clientId = $_ENV['GOOGLE_CLIENT_ID'] ?? '';
+        $clientId = $_ENV['GOOGLE_CLIENT_ID'] ?? getenv('GOOGLE_CLIENT_ID') ?: '';
         if ($clientId === '') {
             error_log('Falta GOOGLE_CLIENT_ID en el .env');
             return $this->respuesta(false, 'Error de configuración del inicio de sesión con Google.');
         }
 
         try {
-            $client  = new \Google\Client(['client_id' => $clientId]);
-            $payload = $client->verifyIdToken($idToken); // false si es inválido
+            $client = new \Google\Client(['client_id' => $clientId]);
+            $payload = $client->verifyIdToken($idToken);
         } catch (Throwable $e) {
             error_log($e->getMessage());
             $payload = false;
         }
 
-        // email_verified: Google confirma que el correo realmente es de esa persona.
-        if (!$payload || empty($payload['email']) || empty($payload['email_verified'])) {
+        // Google debe confirmar el token, el correo y el identificador único (sub).
+        if (!$payload
+            || empty($payload['email'])
+            || empty($payload['email_verified'])
+            || empty($payload['sub'])) {
             return $this->respuesta(false, 'No se pudo verificar tu cuenta de Google.');
         }
 
         try {
-            // El procedure login_google solo devuelve administradores ACTIVOS.
-            $admin = $this->usuarioModel->obtenerAdminPorCorreo($payload['email']);
+            // El procedure devuelve administradores activos y su estado de verificación local.
+            $admin = $this->usuarioModel->obtenerAdminPorCorreo((string) $payload['email']);
+
+            if ($admin === null) {
+                return $this->respuesta(false, 'Esta cuenta de Google no tiene acceso como administrador.');
+            }
+
+            if ((int) ($admin['correo_verificado'] ?? 0) !== 1) {
+                return $this->respuesta(
+                    false,
+                    'Primero debes verificar el correo registrado en el Sistema de Asistencia.'
+                );
+            }
+
+            $googleSub = (string) $payload['sub'];
+            $idGoogleGuardado = $admin['id_google'] ?? null;
+
+            if ($idGoogleGuardado === null || $idGoogleGuardado === '') {
+                // Primer acceso: vincula este Google sub al administrador.
+                if (!$this->usuarioModel->vincularGoogleAdmin((int) $admin['id_usuario'], $googleSub)) {
+                    return $this->respuesta(false, 'No se pudo vincular esta cuenta de Google.');
+                }
+            } elseif (!hash_equals((string) $idGoogleGuardado, $googleSub)) {
+                // No permitas reemplazar silenciosamente la cuenta de Google ya vinculada.
+                return $this->respuesta(false, 'Esta cuenta de administrador ya está vinculada a otra cuenta de Google.');
+            }
+
         } catch (PDOException $e) {
             error_log($e->getMessage());
             return $this->respuesta(false, 'Error al iniciar sesión.');
-        }
-
-        if ($admin === null) {
-            return $this->respuesta(false, 'Esta cuenta de Google no tiene acceso como administrador.');
         }
 
         return [
@@ -233,9 +286,23 @@ class UsuariosController
             'mensaje' => 'Inicio de sesión correcto.',
             'usuario' => [
                 'id_usuario' => (int) $admin['id_usuario'],
-                'rol'        => 'Administrador',
+                'rol' => 'Administrador',
             ],
         ];
+    }
+
+
+    /**
+     * Procesa el token recibido desde verificar_correo.php.
+     * El token se valida como hexadecimal y el modelo solo envía su SHA-256 a MySQL.
+     */
+    public function confirmarVerificacionCorreo(string $token): bool
+    {
+        if (!preg_match('/^[a-f0-9]{64}$/', $token)) {
+            return false;
+        }
+
+        return $this->usuarioModel->completarVerificacionCorreo(hash('sha256', $token));
     }
 
 
