@@ -54,29 +54,32 @@ class Semestres
         $sql_IndexAdministradores = "CALL index_administradores()";
         $stmt_IndexAdministradores = $this->db->prepare($sql_IndexAdministradores);
         $stmt_IndexAdministradores->execute();
-
+    
         $admins = $stmt_IndexAdministradores->fetchAll(PDO::FETCH_ASSOC);
         $stmt_IndexAdministradores->closeCursor();
-
+    
         $mapaAdmins = [];
         foreach ($admins ?: [] as $admin) {
             $nombreCompleto = trim((string) ($admin['nombre_completo'] ?? ''));
             if ($nombreCompleto === '') {
                 continue;
             }
-
+    
             foreach (['id_usuario', 'id_administrador', 'id'] as $campoId) {
                 if (isset($admin[$campoId]) && (int) $admin[$campoId] > 0) {
                     $mapaAdmins[(int) $admin[$campoId]] = $nombreCompleto;
                 }
             }
-
+    
             $codigo = trim((string) ($admin['codigo_usuario'] ?? ''));
             if ($codigo !== '') {
                 $mapaAdmins[$codigo] = $nombreCompleto;
+                if (ctype_digit($codigo)) {
+                    $mapaAdmins[(int) $codigo] = $nombreCompleto;
+                }
             }
         }
-
+    
         return $mapaAdmins;
     }
 

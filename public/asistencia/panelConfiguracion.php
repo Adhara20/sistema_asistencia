@@ -2,6 +2,10 @@
 
 session_start();
 
+if (empty($_SESSION['csrf_token'])) {
+    $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+}
+
 require_once dirname(__DIR__, 2) . '/app/models/Conexion.php';
 require_once dirname(__DIR__, 2) . '/app/models/Semestres.php';
 
@@ -18,7 +22,7 @@ $mapaAdmins = $semestresModel->listarAdministradores();
 <html lang="es">
 <head>
     <meta charset="UTF-8">
-    <meta name="csrf-token" content="token-prueba-local">
+    <meta name="csrf-token" content="<?= htmlspecialchars((string) ($_SESSION['csrf_token'] ?? ''), ENT_QUOTES, 'UTF-8') ?>">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Sistema de Asistencia</title>
     <script type="module" src="http://localhost:5173/resources/css/app.css"></script>
@@ -113,36 +117,45 @@ $mapaAdmins = $semestresModel->listarAdministradores();
                                     <td colspan="6" style="text-align: center;">No hay semestres registrados.</td>
                                 </tr>
                             <?php else: ?>
+                                <?php
+                                $mapaAdmins = [];
+                                $stmtAdmins = $conn->prepare("SELECT id_usuario, nombres, apellidos FROM usuarios WHERE rol = 'Administrador'");
+                                $stmtAdmins->execute();
+                                foreach ($stmtAdmins->fetchAll(PDO::FETCH_ASSOC) as $filaAdmin) {
+                                    $idAdm          = (int) ($filaAdmin['id_usuario'] ?? 0);
+                                    $nombreCompleto = trim(((string) ($filaAdmin['nombres'] ?? '')) . ' ' . ((string) ($filaAdmin['apellidos'] ?? '')));
+                                    if ($idAdm > 0 && $nombreCompleto !== '') {
+                                        $mapaAdmins[$idAdm] = $nombreCompleto;
+                                    }
+                                }
+                                ?>
                                 <?php foreach ($semestres as $semestre): ?>
                                     <?php
-                                    $idSemestre = (int) ($semestre['id_semestre'] ?? 0);
+                                    $idSemestre     = (int) ($semestre['id_semestre'] ?? 0);
                                     $nombreSemestre = (string) ($semestre['semestre'] ?? '');
-                                    $fechaInicio = !empty($semestre['inicio']) ? date('Y/m/d', strtotime($semestre['inicio'])) : 'Sin definir';
-                                    $fechaCierre = !empty($semestre['cierre']) ? date('Y/m/d', strtotime($semestre['cierre'])) : 'Sin definir';
+                                    $fechaInicio    = !empty($semestre['inicio']) ? date('Y/m/d', strtotime($semestre['inicio'])) : 'Sin definir';
+                                    $fechaCierre    = !empty($semestre['cierre']) ? date('Y/m/d', strtotime($semestre['cierre'])) : 'Sin definir';
                                 
                                     $estatusSemestre = trim((string) ($semestre['estatus'] ?? ''));
-                                    $cerradoPorRaw = trim((string) ($semestre['cerrado_por'] ?? ''));
-                                                                    
-                                    if (strcasecmp($estatusSemestre, 'Cerrado') !== 0) {
+                                    $cerradoPorRaw   = trim((string) ($semestre['cerrado_por'] ?? ''));
+                                    $idCerradoPor    = filter_var($cerradoPorRaw, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+                                
+                                    if (strcasecmp($estatusSemestre, 'Cerrado') !== 0 || $cerradoPorRaw === '' || $cerradoPorRaw === '0') {
                                         $cerradoPor = '—';
-                                    } elseif ($cerradoPorRaw === '' || $cerradoPorRaw === '0') {
-                                        $cerradoPor = '—';
-                                    } elseif (ctype_digit($cerradoPorRaw) && isset($mapaAdmins[(int) $cerradoPorRaw])) {
-                                        $cerradoPor = $mapaAdmins[(int) $cerradoPorRaw];
-                                    } elseif (isset($mapaAdmins[$cerradoPorRaw])) {
-                                        $cerradoPor = $mapaAdmins[$cerradoPorRaw];
+                                    } elseif ($idCerradoPor !== false && $idCerradoPor !== null && isset($mapaAdmins[$idCerradoPor])) {
+                                        $cerradoPor = $mapaAdmins[$idCerradoPor];
                                     } else {
                                         $cerradoPor = $cerradoPorRaw;
                                     }
                                 
-                                    $estatus = (string) ($semestre['estatus'] ?? 'Programado');
+                                    $estatus      = (string) ($semestre['estatus'] ?? 'Programado');
                                     $estatusLower = mb_strtolower(trim($estatus), 'UTF-8');
                                 
                                     $claseEstado = match ($estatusLower) {
-                                        'en curso' => 'estado-activo',
+                                        'en curso'   => 'estado-activo',
                                         'programado' => 'estado-programado',
-                                        'cerrado' => 'estado-inactivo',
-                                        default => 'estado-inactivo',
+                                        'cerrado'    => 'estado-inactivo',
+                                        default      => 'estado-inactivo',
                                     };
                                     ?>
                                     <tr>
