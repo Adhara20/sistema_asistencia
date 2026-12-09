@@ -627,7 +627,7 @@ public function editar(int $id, array $post): array
             return $this->respuesta(false, 'Correo electrónico inválido.');
         }
 
-        if ($this->usuarioModel->existeCodigoUsuarioExcepto($codigo, $id)) {
+        if ($this->usuarioModel->existeCodigoUsuario($codigo, $id)) {
             return $this->respuesta(false, 'Ese número de empleado ya pertenece a otro usuario.');
         }
 
@@ -760,6 +760,19 @@ public function cambiarPassword(int $idUsuario, array $post): array
         error_log('Error cambiando contraseña: ' . $e->getMessage());
         return $this->respuesta(false, 'No se pudo actualizar la contraseña.');
     }
+}
+/**
+ * Obtener el ID interno mediante el código de usuario.
+ */
+public function obtenerIdPorCodigo(string $codigo): ?int
+{
+    $codigo = trim($codigo);
+
+    if ($codigo === '' || mb_strlen($codigo) > 10) {
+        return null;
+    }
+
+    return $this->usuarioModel->obtenerIdPorCodigo($codigo);
 }
 
 }
