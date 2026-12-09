@@ -42,7 +42,13 @@ function renderizarFilasSemestres(semestres = []) {
       const nombre = escaparHtml(semestre.semestre);
       const inicio = escaparHtml(semestre.inicio || "—");
       const cierre = escaparHtml(semestre.cierre || "—");
-      const cerradoPor = escaparHtml(semestre.cerrado_por_nombre || semestre.cerrado_por || "—");
+      const cerradoPor = escaparHtml(
+        semestre.cerrado_por_nombre ||
+          semestre.nombre_cerrado_por ||
+          semestre.usuario_cierre ||
+          semestre.cerrado_por ||
+          "—"
+      );
 
       let accionesHtml = `<span class="texto-sin-acciones">—</span>`;
 
@@ -92,13 +98,13 @@ function renderizarFilasSemestres(semestres = []) {
           <td>${nombre}</td>
           <td>${inicio}</td>
           <td>${cierre}</td>
+          <td>${cerradoPor}</td>
           <td>
             <span class="estado-registro ${claseEstado}">
               <span class="estado-indicador" aria-hidden="true"></span>
               ${escaparHtml(estatusTexto)}
             </span>
           </td>
-          <td>${cerradoPor}</td>
           <td class="celda-acciones">${accionesHtml}</td>
         </tr>
       `;

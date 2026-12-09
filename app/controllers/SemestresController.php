@@ -143,6 +143,47 @@ class SemestresController
         }
     }
 
+    private function obtenerNombreUsuarioPorId(int $idUsuario): ?string
+    {
+        if ($idUsuario <= 0) {
+            return null;
+        }
+
+        $sql = "CALL obtener_por_id(:id)";
+        $stmt = $this->conn->prepare($sql);
+        $stmt->bindParam(':id', $idUsuario, PDO::PARAM_INT);
+        $stmt->execute();
+
+        $usuario = $stmt->fetch(PDO::FETCH_ASSOC);
+        $stmt->closeCursor();
+
+        if (!is_array($usuario)) {
+            return null;
+        }
+
+        $nombreCompleto = trim((string) ($usuario['nombre_completo'] ?? ''));
+        if ($nombreCompleto !== '') {
+            return $nombreCompleto;
+        }
+
+        $nombres = trim((string) ($usuario['nombres'] ?? ''));
+        $apellidos = trim((string) ($usuario['apellidos'] ?? ''));
+        $combinado = trim($nombres . ' ' . $apellidos);
+
+        if ($combinado !== '') {
+            return $combinado;
+        }
+
+        foreach (['nombre', 'usuario', 'correo_electronico'] as $campo) {
+            $valor = trim((string) ($usuario[$campo] ?? ''));
+            if ($valor !== '') {
+                return $valor;
+            }
+        }
+
+        return null;
+    }
+
     public function filtrar(string $estado = '', string $semestre = ''): array
     {
         $estadoMinuscula = mb_strtolower(trim($estado), 'UTF-8');
@@ -156,16 +197,33 @@ class SemestresController
         $estadoLimpio   = $mapaEstados[$estadoMinuscula] ?? '';
         $semestreLimpio = trim($semestre);
 
-        $semestres  = $this->semestreModel->filtrar($estadoLimpio, $semestreLimpio);
-        $mapaAdmins = $this->semestreModel->listarAdministradores();
+        $semestres     = $this->semestreModel->filtrar($estadoLimpio, $semestreLimpio);
+        $mapaAdmins    = $this->semestreModel->listarAdministradores();
+        $cacheUsuarios = [];
 
-        return array_map(static function (array $fila) use ($mapaAdmins): array {
-            $cerradoPorRaw = trim((string) ($fila['cerrado_por'] ?? ''));
+        return array_map(function (array $fila) use ($mapaAdmins, &$cacheUsuarios): array {
+            $cerradoPorRaw = trim((string) (
+                $fila['cerrado_por']
+                ?? $fila['id_cerrado_por']
+                ?? $fila['cerrado_por_id']
+                ?? ''
+            ));
 
             if ($cerradoPorRaw === '' || $cerradoPorRaw === '0') {
                 $cerradoPorNombre = '—';
-            } elseif (ctype_digit($cerradoPorRaw) && isset($mapaAdmins[(int) $cerradoPorRaw])) {
-                $cerradoPorNombre = $mapaAdmins[(int) $cerradoPorRaw];
+            } elseif (ctype_digit($cerradoPorRaw)) {
+                $id = (int) $cerradoPorRaw;
+
+                if (isset($mapaAdmins[$id])) {
+                    $cerradoPorNombre = $mapaAdmins[$id];
+                } elseif (isset($mapaAdmins[$cerradoPorRaw])) {
+                    $cerradoPorNombre = $mapaAdmins[$cerradoPorRaw];
+                } else {
+                    if (!array_key_exists($id, $cacheUsuarios)) {
+                        $cacheUsuarios[$id] = $this->obtenerNombreUsuarioPorId($id);
+                    }
+                    $cerradoPorNombre = $cacheUsuarios[$id] ?? $cerradoPorRaw;
+                }
             } else {
                 $cerradoPorNombre = $mapaAdmins[$cerradoPorRaw] ?? $cerradoPorRaw;
             }
