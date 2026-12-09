@@ -542,8 +542,20 @@ class UsuariosController
             }
 
             // Lista blanca de campos que pueden salir (aunque el procedure cambie después).
-            $permitidos = ['codigo_usuario', 'nombres', 'apellidos', 'rol', 'departamento', 'puesto', 'correo_electronico', 'estatus'];
-
+            $permitidos = [
+    'codigo_usuario',
+    'nombres',
+    'apellidos',
+    'rol',
+    'departamento',
+    'puesto',
+    'correo_electronico',
+    'estatus',
+    'fecha_alta',
+    'fecha_registro',
+    'fecha_creacion',
+    'created_at'
+];
             return ['ok' => true, 'usuario' => array_intersect_key($usuario, array_flip($permitidos))];
 
         } catch (PDOException $e) {
