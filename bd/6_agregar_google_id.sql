@@ -1,0 +1,1 @@
+ALTER TABLE usuarios ADD COLUMN id_google VARCHAR(255) UNIQUE;
