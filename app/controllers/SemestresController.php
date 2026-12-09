@@ -9,13 +9,13 @@ class SemestresController
 
     public function __construct(PDO $conn)
     {
-        $this->conn = $conn;
+        $this->conn          = $conn;
         $this->semestreModel = new Semestres($conn);
     }
 
     private function esAdministrador(int $idUsuario): bool
     {
-        $sql_ObtenerRol = "CALL obtener_por_id (:id)";
+        $sql_ObtenerRol  = "CALL obtener_por_id (:id)";
         $stmt_ObtenerRol = $this->conn->prepare($sql_ObtenerRol);
         $stmt_ObtenerRol->bindParam(':id', $idUsuario, PDO::PARAM_INT);
         $stmt_ObtenerRol->execute();
@@ -26,23 +26,23 @@ class SemestresController
         return ($usuario['rol'] ?? '') === 'Administrador';
     }
 
-    public function finalizar(array $data, int $idAdministrador): array
+    public function finalizar(array $datos, int $idUsuario): array
     {
-        if ($idAdministrador <= 0) {
+        if ($idUsuario <= 0) {
             return [
                 'success' => false,
                 'mensaje' => 'Administrador no válido.'
             ];
         }
 
-        if (!$this->esAdministrador($idAdministrador)) {
+        if (!$this->esAdministrador($idUsuario)) {
             return [
                 'success' => false,
                 'mensaje' => 'No tienes permisos de administrador.'
             ];
         }
 
-        if (!isset($data['iniciar_nuevo'])) {
+        if (!isset($datos['iniciar_nuevo'])) {
             return [
                 'success' => false,
                 'mensaje' => 'Debes indicar si el nuevo semestre se iniciará ahora o después.'
@@ -50,7 +50,7 @@ class SemestresController
         }
 
         $iniciarNuevo = filter_var(
-            $data['iniciar_nuevo'],
+            $datos['iniciar_nuevo'],
             FILTER_VALIDATE_BOOLEAN,
             FILTER_NULL_ON_FAILURE
         );
@@ -63,7 +63,7 @@ class SemestresController
         }
 
         try {
-            $finalizado = $this->semestreModel->finalizar($idAdministrador, $iniciarNuevo);
+            $finalizado = $this->semestreModel->finalizar($idUsuario, $iniciarNuevo);
 
             if (!$finalizado) {
                 return [
@@ -90,16 +90,16 @@ class SemestresController
         }
     }
 
-    public function inicializar(array $data, int $idAdministrador): array
+    public function inicializar(array $datos, int $idUsuario): array
     {
-        if ($idAdministrador <= 0) {
+        if ($idUsuario <= 0) {
             return [
                 'success' => false,
                 'mensaje' => 'Administrador no válido.'
             ];
         }
 
-        if (!$this->esAdministrador($idAdministrador)) {
+        if (!$this->esAdministrador($idUsuario)) {
             return [
                 'success' => false,
                 'mensaje' => 'No tienes permisos de administrador.'
@@ -107,7 +107,7 @@ class SemestresController
         }
 
         $idSemestre = filter_var(
-            $data['id_semestre'] ?? null,
+            $datos['id_semestre'] ?? null,
             FILTER_VALIDATE_INT,
             ['options' => ['min_range' => 1]]
         );
@@ -120,7 +120,7 @@ class SemestresController
         }
 
         try {
-            $iniciado = $this->semestreModel->inicializar($idSemestre, $idAdministrador);
+            $iniciado = $this->semestreModel->inicializar($idSemestre, $idUsuario);
 
             if (!$iniciado) {
                 return [
@@ -153,10 +153,10 @@ class SemestresController
             'cerrado'    => 'Cerrado',
         ];
 
-        $estadoLimpio = $mapaEstados[$estadoMinuscula] ?? '';
+        $estadoLimpio   = $mapaEstados[$estadoMinuscula] ?? '';
         $semestreLimpio = trim($semestre);
 
-        $semestres = $this->semestreModel->filtrar($estadoLimpio, $semestreLimpio);
+        $semestres  = $this->semestreModel->filtrar($estadoLimpio, $semestreLimpio);
         $mapaAdmins = $this->semestreModel->listarAdministradores();
 
         return array_map(static function (array $fila) use ($mapaAdmins): array {
@@ -174,5 +174,4 @@ class SemestresController
             return $fila;
         }, $semestres);
     }
-
 }
