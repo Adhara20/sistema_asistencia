@@ -101,6 +101,7 @@ function h($value): string
                 action=""
                 method="POST"
                 class="space-y-6"
+                data-tipo-lista="<?= $usuario['rol'] === 'Administrador' ? 'administradores' : 'empleados' ?>"
             >
 
                 <input
