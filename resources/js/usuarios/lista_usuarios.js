@@ -6,8 +6,9 @@ const BASE = "/sistema_asistencia";
 const URL_LISTAR = `${BASE}/app/endpoints/usuarios/lista.php`;
 const URL_BAJA = `${BASE}/app/endpoints/usuarios/dar_baja.php`;
 const URL_REGISTRAR = `${BASE}/public/usuarios/registrar.php`;
-const URL_VER = `${BASE}/public/usuarios/ver_usuario.php`;       
-const URL_EDITAR = `${BASE}/public/usuarios/editar_usuario.php`; 
+const URL_VER = `${BASE}/public/usuarios/verEmpleado.php`;       
+const URL_EDITAR = `${BASE}/public/usuarios/editar.php`;    
+
 
 // Configuración de cada lista:
 //  tabla     -> id del contenedor de la tabla en la vista

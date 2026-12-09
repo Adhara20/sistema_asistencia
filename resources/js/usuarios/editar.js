@@ -46,13 +46,18 @@ if (form) {
             }
 
             await Swal.fire({
-                icon: "success",
-                title: "Usuario actualizado",
-                text: resultado.mensaje,
-                confirmButtonText: "Aceptar"
-            });
+            icon: "success",
+            title: "Usuario actualizado",
+            text: resultado.mensaje,
+            confirmButtonText: "Aceptar"
+        });
 
-            window.location.reload();
+        // Identificar la pestaña correspondiente.
+        const tipoLista = form.dataset.tipoLista;
+
+        // Regresar a la lista de usuarios.
+        window.location.href =
+            `${BASE}/public/usuarios/lista.php?tipo=${encodeURIComponent(tipoLista)}`;
 
         } catch (error) {
 
