@@ -4,7 +4,7 @@ import Swal from "sweetalert2";
 
 const URL_ENDPOINT = "/sistema_asistencia/app/endpoints/usuarios/registrar.php";
 // Ajusta al nombre real de tu lista.
-const URL_LISTA = "/sistema_asistencia/public/usuarios/lista_usuarios.php";
+const URL_LISTA = "/sistema_asistencia/public/usuarios/lista.php";
 
 const formulario = document.getElementById("formRegistroUsuario");
 
