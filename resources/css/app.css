@@ -126,7 +126,8 @@ body {
 
 /* INPUTS */
 /* 1. Estilo base universal para TODOS los inputs */
-input, select {
+input,
+select {
   font-size: var(--text-input);
   background-color: var(--color-background);
   height: 2.625rem;
@@ -138,7 +139,8 @@ input, select {
 }
 
 /* Estado focus general para todos */
-input:focus, select:focus {
+input:focus,
+select:focus {
   border-color: var(--color-primary);
   box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.2); /* Efecto anillo de enfoque */
 }
@@ -146,15 +148,18 @@ input:focus, select:focus {
 /* Variantes exclusivas para el ancho del input */
 
 /* Chico */
-input.input-sm, select.input-sm {
+input.input-sm,
+select.input-sm {
   width: 150px;
 }
 /* Mediano */
-input.input-md, select.input-md {
+input.input-md,
+select.input-md {
   width: 280px;
 }
 /* Grande */
-input.input-lg, select.input-lg {
+input.input-lg,
+select.input-lg {
   width: 100%;
 }
 
@@ -173,4 +178,29 @@ select:invalid {
 
 select option {
   color: #111827;
+}
+
+.options-menu .sidebar-logout {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 12px;
+  border-radius: 8px;
+
+  color: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.options-menu .sidebar-logout:hover {
+  background-color: rgba(220, 38, 38, 0.1);
+  color: #dc2626;
+}
+
+.options-menu .sidebar-logout svg {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
 }
