@@ -468,6 +468,8 @@ class UsuariosController
                     'mensaje' => 'No se encontró el perfil del usuario.'
                 ];
             }
+            
+            
 
 
             // Consultar los retardos que lleva en el semestre actual
@@ -502,7 +504,53 @@ class UsuariosController
         }
     }
 
+ public function consultarUsuario(string $codigo, array $sesion): array
+    {
+        $idSesion = filter_var(
+            $sesion['id_usuario'] ?? null,
+            FILTER_VALIDATE_INT,
+            ['options' => ['min_range' => 1]]
+        );
+        $rolSesion = $sesion['rol'] ?? null;
+        $sinPermiso = 'No tienes permiso para consultar este perfil.';
 
+        if ($idSesion === false || !in_array($rolSesion, ['Empleado', 'Administrador'], true)) {
+            return ['ok' => false, 'mensaje' => $sinPermiso];
+        }
+
+        $codigo = trim($codigo);
+        if ($codigo === '' || mb_strlen($codigo) > 10) {
+            return ['ok' => false, 'mensaje' => 'Usuario no válido.'];
+        }
+
+        try {
+            $id = $this->usuarioModel->obtenerIdPorCodigo($codigo);
+
+            if ($rolSesion !== 'Administrador') {
+                // Un empleado que pide el perfil de otra persona recibe SIEMPRE la misma
+                // negativa (exista o no el código): así no puede descubrir códigos.
+                if ($id === null || $id !== $idSesion) {
+                    return ['ok' => false, 'mensaje' => $sinPermiso];
+                }
+            } elseif ($id === null) {
+                return ['ok' => false, 'mensaje' => 'Usuario no encontrado.'];
+            }
+
+            $usuario = $this->usuarioModel->obtenerPorId($id);
+            if ($usuario === null) {
+                return ['ok' => false, 'mensaje' => 'Usuario no encontrado.'];
+            }
+
+            // Lista blanca de campos que pueden salir (aunque el procedure cambie después).
+            $permitidos = ['codigo_usuario', 'nombres', 'apellidos', 'rol', 'departamento', 'puesto', 'correo_electronico', 'estatus'];
+
+            return ['ok' => true, 'usuario' => array_intersect_key($usuario, array_flip($permitidos))];
+
+        } catch (PDOException $e) {
+            error_log($e->getMessage());
+            return ['ok' => false, 'mensaje' => 'Ocurrió un error al consultar el usuario.'];
+        }
+    }
     // HISTORIAL DE ASISTENCIA PERSONAL ----------------------------->>>>>
     public function consultarHistorialPersonal(array $sesion, array $filtros = []): array
     {
@@ -531,4 +579,187 @@ class UsuariosController
             $sesionPersonal
         );
     }
+/** Devuelve los datos completos para las pantallas de edición y consulta. */
+public function obtenerPorId(int $idUsuario): ?array
+{
+    if ($idUsuario < 1) {
+        return null;
+    }
+
+    try {
+        return $this->usuarioModel->obtenerPorId($idUsuario);
+    } catch (Throwable $e) {
+        error_log('Error al obtener usuario: ' . $e->getMessage());
+        return null;
+    }
+}
+
+/** Actualiza un empleado o administrador. Solo debe invocarse desde un endpoint protegido para administradores. */
+public function editar(int $id, array $post): array
+{
+    if ($id < 1) {
+        return $this->respuesta(false, 'Usuario no válido.');
+    }
+
+    try {
+        $actual = $this->usuarioModel->obtenerPorId($id);
+        if (!$actual || !in_array($actual['rol'], ['Empleado', 'Administrador'], true)) {
+            return $this->respuesta(false, 'No se encontró un empleado o administrador válido.');
+        }
+
+        $codigo = trim((string) ($post['num_empleado'] ?? ''));
+        $nombres = trim((string) ($post['nombres'] ?? ''));
+        $apellidos = trim((string) ($post['apellidos'] ?? ''));
+        $puesto = trim((string) ($post['puesto'] ?? ''));
+        $correo = strtolower(trim((string) ($post['correo'] ?? '')));
+        $passwordNueva = (string) ($post['password'] ?? '');
+
+        if ($codigo === '' || $nombres === '' || $apellidos === '' || $puesto === '' || $correo === '') {
+            return $this->respuesta(false, 'Completa todos los campos obligatorios.');
+        }
+
+        if (mb_strlen($codigo) > 10 || mb_strlen($nombres) > 80 || mb_strlen($apellidos) > 80
+            || mb_strlen($puesto) > 30 || mb_strlen($correo) > 100) {
+            return $this->respuesta(false, 'Alguno de los campos excede la longitud permitida.');
+        }
+
+        if (!filter_var($correo, FILTER_VALIDATE_EMAIL)) {
+            return $this->respuesta(false, 'Correo electrónico inválido.');
+        }
+
+        if ($this->usuarioModel->existeCodigoUsuarioExcepto($codigo, $id)) {
+            return $this->respuesta(false, 'Ese número de empleado ya pertenece a otro usuario.');
+        }
+
+        if ($this->usuarioModel->existeCorreo($correo, $id)) {
+            return $this->respuesta(false, 'Ese correo electrónico ya pertenece a otro usuario.');
+        }
+
+        $departamento = null;
+        if ($actual['rol'] === 'Empleado') {
+            $departamento = filter_var(
+                $post['departamento'] ?? '',
+                FILTER_VALIDATE_INT,
+                ['options' => ['min_range' => 1]]
+            );
+            if ($departamento === false) {
+                return $this->respuesta(false, 'Selecciona un departamento válido.');
+            }
+        }
+
+        if ($passwordNueva !== '') {
+            $errorPassword = $this->validarPassword($passwordNueva);
+            if ($errorPassword !== null) {
+                return $this->respuesta(false, $errorPassword);
+            }
+        }
+
+        $correoAnterior = strtolower(trim((string) $actual['correo_electronico']));
+        $correoCambio = $correoAnterior !== $correo;
+
+        if ($actual['rol'] === 'Empleado') {
+            $this->usuarioModel->actualizarEmpleado(
+                $id, $codigo, $nombres, $apellidos, $puesto, (int) $departamento, $correo
+            );
+        } else {
+            $this->usuarioModel->actualizarAdmin(
+                $id, $codigo, $nombres, $apellidos, $puesto, $correo
+            );
+        }
+
+        if ($passwordNueva !== '') {
+            $hash = password_hash($passwordNueva, PASSWORD_DEFAULT);
+            $this->usuarioModel->actualizarPassword($id, $hash);
+        }
+
+        if ($correoCambio) {
+            // Los procedimientos actualizar_empleado/actualizar_admin deben poner
+            // correo_verificado=0 y borrar tokens anteriores cuando cambia el correo.
+            $token = bin2hex(random_bytes(32));
+            $tokenHash = hash('sha256', $token);
+
+            if (!$this->usuarioModel->guardarTokenVerificacion($correo, $tokenHash)) {
+                return $this->respuesta(
+                    true,
+                    'Los datos se actualizaron, pero no se pudo preparar la verificación del nuevo correo.'
+                );
+            }
+
+            try {
+                $nombreCompleto = trim($nombres . ' ' . $apellidos);
+                $envio = $this->correoService->enviarVerificacion($correo, $nombreCompleto, $token);
+                if ($envio === false) {
+                    return $this->respuesta(
+                        true,
+                        'Los datos se actualizaron. El nuevo correo quedó pendiente de verificación, pero no se pudo enviar el mensaje.'
+                    );
+                }
+            } catch (Throwable $e) {
+                error_log('Error enviando verificación tras editar usuario: ' . $e->getMessage());
+                return $this->respuesta(
+                    true,
+                    'Los datos se actualizaron. El nuevo correo quedó pendiente de verificación, pero falló el envío.'
+                );
+            }
+        }
+
+        return $this->respuesta(true, 'Usuario actualizado correctamente.');
+
+    } catch (PDOException $e) {
+        error_log('Error editando usuario: ' . $e->getMessage());
+        if ($e->getCode() === '23000') {
+            return $this->respuesta(false, 'El código o correo ya está registrado.');
+        }
+        return $this->respuesta(false, 'Ocurrió un error al actualizar el usuario.');
+    } catch (Throwable $e) {
+        error_log('Error editando usuario: ' . $e->getMessage());
+        return $this->respuesta(false, 'Ocurrió un error al actualizar el usuario.');
+    }
+}
+
+/** Cambia la contraseña del usuario que inició sesión. */
+public function cambiarPassword(int $idUsuario, array $post): array
+{
+    if ($idUsuario < 1) {
+        return $this->respuesta(false, 'Sesión no válida.');
+    }
+
+    $actual = (string) ($post['password_actual'] ?? '');
+    $nueva = (string) ($post['password_nueva'] ?? '');
+    $confirmacion = (string) ($post['password_confirmar'] ?? '');
+
+    if ($actual === '' || $nueva === '' || $confirmacion === '') {
+        return $this->respuesta(false, 'Completa todos los campos.');
+    }
+
+    if (!hash_equals($nueva, $confirmacion)) {
+        return $this->respuesta(false, 'La nueva contraseña y su confirmación no coinciden.');
+    }
+
+    $errorPassword = $this->validarPassword($nueva);
+    if ($errorPassword !== null) {
+        return $this->respuesta(false, $errorPassword);
+    }
+
+    try {
+        $hashActual = $this->usuarioModel->obtenerHashPassword($idUsuario);
+        if ($hashActual === null || !password_verify($actual, $hashActual)) {
+            return $this->respuesta(false, 'La contraseña actual es incorrecta.');
+        }
+
+        if (password_verify($nueva, $hashActual)) {
+            return $this->respuesta(false, 'La nueva contraseña debe ser diferente de la actual.');
+        }
+
+        $nuevoHash = password_hash($nueva, PASSWORD_DEFAULT);
+        $this->usuarioModel->actualizarPassword($idUsuario, $nuevoHash);
+
+        return $this->respuesta(true, 'Tu contraseña se actualizó correctamente.');
+
+    } catch (Throwable $e) {
+        error_log('Error cambiando contraseña: ' . $e->getMessage());
+        return $this->respuesta(false, 'No se pudo actualizar la contraseña.');
+    }
+}
+
 }
